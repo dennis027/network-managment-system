@@ -88,6 +88,10 @@ class MonitoringProfileSerializer(serializers.ModelSerializer):
             key = f"{collector}_interval"
             if key in attrs and attrs[key] < minimum:
                 raise serializers.ValidationError({key: f"Minimum is {minimum} seconds (protects devices from over-polling)"})
+        if "organization" in self.context:
+            from apps.billing.limits import check_poll_interval
+
+            check_poll_interval(self.context["organization"], attrs)
         return attrs
 
 
@@ -158,19 +162,27 @@ class DeviceSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
+        org = self.context["organization"]
         snmp = attrs.get("snmp_credential", getattr(self.instance, "snmp_credential", None))
         ros = attrs.get("routeros_credential", getattr(self.instance, "routeros_credential", None))
         if snmp is not None and not snmp.is_snmp:
             raise serializers.ValidationError({"snmp_credential": "Must be an SNMP credential profile"})
         if ros is not None and ros.kind != CredentialProfile.Kind.ROUTEROS:
             raise serializers.ValidationError({"routeros_credential": "Must be a RouterOS credential profile"})
+        from apps.billing.limits import require_feature
+
+        if attrs.get("flow_enabled"):
+            require_feature(org, "flows")
+        if attrs.get("ssh_credential"):
+            require_feature(org, "config_backups")
         ssh = attrs.get("ssh_credential", getattr(self.instance, "ssh_credential", None))
         if ssh is not None and ssh.kind != CredentialProfile.Kind.SSH:
             raise serializers.ValidationError({"ssh_credential": "Must be an SSH credential profile"})
         org = self.context["organization"]
         if self.instance is None:
-            if Device.objects.filter(organization=org).count() >= org.max_devices:
-                raise serializers.ValidationError(f"Device limit reached for your plan ({org.max_devices})")
+            from apps.billing.limits import check_device_quota
+
+            check_device_quota(org)
             if not attrs.get("monitoring_profile"):
                 attrs["monitoring_profile"] = (
                     MonitoringProfile.objects.filter(organization=org, is_default=True).first()

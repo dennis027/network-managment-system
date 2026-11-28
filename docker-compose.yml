@@ -38,7 +38,17 @@ x-backend-env: &backend-env
   REDIS_CACHE_URL: redis://default:${REDIS_PASSWORD}@redis:6379/1
   MONITORING_DENY_CIDRS: 172.30.10.0/24,172.30.20.0/24,172.30.30.0/24,${MONITORING_DENY_CIDRS_EXTRA:-}
   ALLOW_SELF_REGISTRATION: ${ALLOW_SELF_REGISTRATION:-true}
-  DEFAULT_ORG_MAX_DEVICES: ${DEFAULT_ORG_MAX_DEVICES:-100}
+  DEFAULT_PLAN: ${DEFAULT_PLAN:-free}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8090}
+  EMAIL_BACKEND: ${EMAIL_BACKEND:-django.core.mail.backends.console.EmailBackend}
+  EMAIL_HOST: ${EMAIL_HOST:-}
+  EMAIL_PORT: ${EMAIL_PORT:-587}
+  EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+  EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+  EMAIL_USE_TLS: ${EMAIL_USE_TLS:-true}
+  DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-DEN NMS <noreply@localhost>}
+  OUTBOUND_ALLOW_HTTP: ${OUTBOUND_ALLOW_HTTP:-false}
+  OUTBOUND_ALLOW_CIDRS: ${OUTBOUND_ALLOW_CIDRS:-}
   ICMP_BATCH_SIZE: ${ICMP_BATCH_SIZE:-50}
   SNMP_TIMEOUT: ${SNMP_TIMEOUT:-2}
   SNMP_RETRIES: ${SNMP_RETRIES:-1}
@@ -129,7 +139,7 @@ services:
   worker-default:
     image: den-nms-backend:latest
     restart: unless-stopped
-    command: ["celery", "-A", "config", "worker", "-Q", "default,discovery,maintenance", "-n", "default@%h",
+    command: ["celery", "-A", "config", "worker", "-Q", "default,discovery,maintenance,notify", "-n", "default@%h",
               "-c", "4", "--max-tasks-per-child", "200", "-l", "INFO"]
     environment: *backend-env
     networks: [app-net, monitor-net]

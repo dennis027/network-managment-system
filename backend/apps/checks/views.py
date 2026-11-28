@@ -20,6 +20,9 @@ class ServiceCheckSerializer(serializers.ModelSerializer):
         read_only_fields = ["last_checked_at", "last_ok", "last_latency_ms", "last_error", "consecutive_failures", "tls_days_left", "created_at", "updated_at"]
 
     def validate(self, attrs):
+        from apps.billing.limits import require_feature
+
+        require_feature(self.context["organization"], "service_checks")
         kind = attrs.get("kind", getattr(self.instance, "kind", None))
         if kind == ServiceCheck.Kind.TCP and not attrs.get("port", getattr(self.instance, "port", None)):
             raise serializers.ValidationError({"port": "Required for TCP checks"})
@@ -35,6 +38,7 @@ class ServiceCheckViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
     queryset = ServiceCheck.objects.select_related("device")
     serializer_class = ServiceCheckSerializer
     filterset_fields = ["kind", "device", "enabled", "last_ok"]
+    device_lookup = "device"
     search_fields = ["name", "target"]
     action_roles = {"run": Role.OPERATOR}
 

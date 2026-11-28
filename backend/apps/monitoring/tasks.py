@@ -20,7 +20,7 @@ from .collectors.base import CollectorError
 from .models import Collector, MetricRollup, MetricSample, PollState, RollupCursor
 
 log = logging.getLogger(__name__)
-QUEUES = ["icmp", "snmp", "routeros", "configs", "checks", "default", "discovery", "maintenance"]
+QUEUES = ["icmp", "snmp", "routeros", "configs", "checks", "default", "discovery", "maintenance", "notify"]
 
 
 @shared_task(name="monitoring.dispatch_due_polls", ignore_result=True)

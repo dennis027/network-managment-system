@@ -285,9 +285,9 @@ def test_http_probe_pins_resolved_ip(loopback_allowed):
 
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            H.host = self.headers["Host"]  # record before replying: the client may read it right after the response
             self.send_response(204)
             self.end_headers()
-            H.host = self.headers["Host"]
 
         def log_message(self, *a):
             pass

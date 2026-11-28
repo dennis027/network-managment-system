@@ -17,7 +17,10 @@ class FlowTopView(APIView):
     permission_classes = [OrgPermission]
 
     def get(self, request):
+        from apps.billing.limits import require_feature
+
         org = request.organization
+        require_feature(org, "flows")
         kind = request.query_params.get("kind", "src")
         if kind not in ("src", "dst", "app"):
             return Response({"detail": "kind must be src, dst or app"}, status=400)

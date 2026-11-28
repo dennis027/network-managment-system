@@ -65,6 +65,14 @@ def add_event(device, kind, message, *, severity=DeviceEvent.Severity.INFO, inte
         message=message[:300],
         data=data or {},
     )
+    try:
+        from apps.alerts.engine import handle_event
+
+        handle_event(event)
+    except Exception:  # alerting must never break monitoring ingestion
+        import logging
+
+        logging.getLogger(__name__).exception("alert engine failed for event %s", event.pk)
     broadcast(
         device.organization_id,
         "device.event",

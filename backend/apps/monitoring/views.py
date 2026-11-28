@@ -12,7 +12,7 @@ from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.core.tenancy import OrgPermission
+from apps.core.tenancy import OrgPermission, allowed_device_ids
 from apps.devices.models import Device, DeviceEvent, Interface
 from apps.devices.serializers import DeviceEventSerializer
 
@@ -38,6 +38,7 @@ class MetricsView(APIView):
     """
 
     permission_classes = [OrgPermission]
+    customer_ok = True
 
     @extend_schema(
         parameters=[
@@ -52,7 +53,8 @@ class MetricsView(APIView):
     def get(self, request):
         org = request.organization
         device = Device.objects.filter(organization=org, pk=request.query_params.get("device")).first() if request.query_params.get("device") else None
-        if device is None:
+        allowed = allowed_device_ids(request)
+        if device is None or (allowed is not None and device.pk not in allowed):
             return Response({"detail": "Unknown device"}, status=status.HTTP_404_NOT_FOUND)
         names = [n.strip() for n in request.query_params.get("name", "").split(",") if n.strip()][:10]
         if not names:
@@ -102,10 +104,14 @@ class DashboardSummaryView(APIView):
     """NOC headline numbers for the active organisation, computed from current state (no metric scans)."""
 
     permission_classes = [OrgPermission]
+    customer_ok = True
 
     def get(self, request):
         org = request.organization
         devices = Device.objects.filter(organization=org)
+        allowed = allowed_device_ids(request)
+        if allowed is not None:
+            devices = devices.filter(pk__in=allowed)
         counts = devices.aggregate(
             total=Count("pk"),
             up=Count("pk", filter=Q(status=Device.Status.UP)),
@@ -123,10 +129,15 @@ class DashboardSummaryView(APIView):
         def total(key):
             return sum(l.get(key, 0) or 0 for l in latest if isinstance(l, dict))
 
-        interfaces = Interface.objects.filter(organization=org, device__status__in=[Device.Status.UP, Device.Status.WARNING])
+        interfaces = Interface.objects.filter(organization=org, device__in=devices, device__status__in=[Device.Status.UP, Device.Status.WARNING])
         uplink = interfaces.filter(is_uplink=True).aggregate(inb=Sum("in_bps"), outb=Sum("out_bps"))
         top = interfaces.exclude(in_bps__isnull=True).order_by("-in_bps")[:10]
-        events = DeviceEvent.objects.filter(organization=org).select_related("device", "interface")[:15]
+        open_incidents = None
+        from apps.alerts.models import Incident
+
+        inc = Incident.objects.filter(organization=org, device__in=devices).exclude(status="resolved")
+        open_incidents = {"total": inc.count(), "critical": inc.filter(severity="critical").count(), "unacknowledged": inc.filter(status="open").count()}
+        events = DeviceEvent.objects.filter(organization=org, device__in=devices).select_related("device", "interface")[:15]
         return Response(
             {
                 "devices": counts,
@@ -153,6 +164,7 @@ class DashboardSummaryView(APIView):
                     for i in top.select_related("device")
                 ],
                 "recent_events": DeviceEventSerializer(events, many=True).data,
+                "incidents": open_incidents,
                 "generated_at": timezone.now(),
             }
         )

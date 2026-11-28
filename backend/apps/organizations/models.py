@@ -8,11 +8,6 @@ from apps.core.models import TimeStampedModel
 
 
 class Organization(TimeStampedModel):
-    class Plan(models.TextChoices):
-        FREE = "free", "Free"
-        PRO = "pro", "Professional"
-        ENTERPRISE = "enterprise", "Enterprise"
-
     class Kind(models.TextChoices):
         ISP = "isp", "Internet Service Provider"
         MSP = "msp", "Managed Service Provider"
@@ -25,9 +20,19 @@ class Organization(TimeStampedModel):
     name = models.CharField(max_length=120)
     slug = models.SlugField(max_length=140, unique=True)
     kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.OTHER)
-    plan = models.CharField(max_length=20, choices=Plan.choices, default=Plan.FREE)
-    max_devices = models.PositiveIntegerField(default=100)
+    class SubscriptionStatus(models.TextChoices):
+        TRIALING = "trialing", "Trialing"
+        ACTIVE = "active", "Active"
+        PAST_DUE = "past_due", "Past due"
+        CANCELLED = "cancelled", "Cancelled"
+
+    plan = models.CharField(max_length=32, default="free", help_text="billing.Plan code")
+    max_devices = models.PositiveIntegerField(default=0, help_text="0 = plan limit; >0 overrides it (custom contract)")
     is_active = models.BooleanField(default=True)
+    subscription_status = models.CharField(max_length=10, choices=SubscriptionStatus.choices, default=SubscriptionStatus.ACTIVE)
+    trial_ends_at = models.DateTimeField(null=True, blank=True)
+    parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="customers",
+                               help_text="Managing MSP organisation")
     timezone = models.CharField(max_length=64, default="UTC")
 
     class Meta:
@@ -64,6 +69,8 @@ class Membership(TimeStampedModel):
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="memberships")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="memberships")
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.VIEWER)
+    # Customer-portal members: when set, the member sees only devices in these groups (read-only).
+    device_groups = models.ManyToManyField("devices.DeviceGroup", blank=True, related_name="restricted_members")
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["organization", "user"], name="uniq_membership")]

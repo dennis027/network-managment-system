@@ -101,6 +101,7 @@ class DeviceViewSet(AuditedModelViewSet):
     queryset = Device.objects.select_related("site", "monitoring_profile").prefetch_related("groups")
     serializer_class = DeviceSerializer
     audit_prefix = "device"
+    device_lookup = "pk"
     filterset_fields = ["status", "vendor", "device_type", "site", "groups", "monitoring_enabled"]
     search_fields = ["name", "management_ip", "hostname", "model", "serial_number"]
     ordering_fields = ["name", "status", "last_seen_at", "management_ip"]
@@ -157,6 +158,7 @@ class InterfaceViewSet(TenantQuerysetMixin, mixins.ListModelMixin, mixins.Retrie
     queryset = Interface.objects.select_related("device")
     serializer_class = InterfaceSerializer
     write_role = Role.OPERATOR
+    device_lookup = "device"
     filterset_fields = ["device", "oper_up", "monitored"]
     search_fields = ["name", "description"]
     ordering_fields = ["name", "in_bps", "out_bps", "utilization_pct"]
@@ -166,3 +168,4 @@ class DeviceEventViewSet(TenantQuerysetMixin, viewsets.ReadOnlyModelViewSet):
     queryset = DeviceEvent.objects.select_related("device", "interface")
     serializer_class = DeviceEventSerializer
     filterset_fields = ["device", "kind", "severity"]
+    device_lookup = "device"

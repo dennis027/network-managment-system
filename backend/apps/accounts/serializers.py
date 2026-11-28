@@ -60,7 +60,7 @@ class RegisterSerializer(serializers.Serializer):
         org = Organization.objects.create(
             name=validated["organization_name"],
             kind=validated["organization_kind"],
-            max_devices=settings.DEFAULT_ORG_MAX_DEVICES,
+            plan=settings.DEFAULT_PLAN,
         )
         Membership.objects.create(organization=org, user=user, role=Role.OWNER)
         from apps.devices.models import MonitoringProfile

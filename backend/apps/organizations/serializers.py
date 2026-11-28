@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from apps.accounts.models import User
 from apps.core import netscope
+from apps.devices.models import DeviceGroup
 
 from .models import AuthorisedNetwork, Membership, Organization, Role
 
@@ -11,8 +12,8 @@ class OrganizationSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Organization
-        fields = ["id", "name", "slug", "kind", "plan", "max_devices", "timezone", "device_count", "created_at"]
-        read_only_fields = ["id", "slug", "plan", "max_devices", "device_count", "created_at"]
+        fields = ["id", "name", "slug", "kind", "plan", "max_devices", "timezone", "device_count", "parent", "subscription_status", "created_at"]
+        read_only_fields = ["id", "slug", "plan", "max_devices", "device_count", "parent", "subscription_status", "created_at"]
 
     def get_device_count(self, obj):
         from apps.devices.models import Device
@@ -25,10 +26,22 @@ class MembershipSerializer(serializers.ModelSerializer):
     user_email = serializers.EmailField(source="user.email", read_only=True)
     user_name = serializers.CharField(source="user.full_name", read_only=True)
 
+    device_groups = serializers.PrimaryKeyRelatedField(many=True, required=False, queryset=DeviceGroup.objects.all())
+
     class Meta:
         model = Membership
-        fields = ["id", "email", "user_email", "user_name", "role", "created_at"]
+        fields = ["id", "email", "user_email", "user_name", "role", "device_groups", "created_at"]
         read_only_fields = ["id", "user_email", "user_name", "created_at"]
+
+    def validate_device_groups(self, groups):
+        org = self.context["organization"]
+        if any(g.organization_id != org.pk for g in groups):
+            raise serializers.ValidationError("Unknown group")
+        if groups:
+            from apps.billing.limits import require_feature
+
+            require_feature(org, "customer_portal")
+        return groups
 
     def validate_role(self, role):
         request = self.context["request"]
@@ -38,7 +51,13 @@ class MembershipSerializer(serializers.ModelSerializer):
         return role
 
     def validate(self, attrs):
+        groups = attrs.get("device_groups", list(self.instance.device_groups.all()) if self.instance else [])
+        if groups and attrs.get("role", getattr(self.instance, "role", Role.VIEWER)) != Role.VIEWER:
+            raise serializers.ValidationError({"role": "Customer-portal members (restricted to device groups) must be viewers"})
         if self.instance is None:
+            from apps.billing.limits import check_user_quota
+
+            check_user_quota(self.context["organization"])
             email = (attrs.pop("email", "") or "").lower()
             user = User.objects.filter(email=email, is_active=True).first()
             if user is None:

@@ -59,6 +59,9 @@ INSTALLED_APPS = [
     "apps.configs",
     "apps.checks",
     "apps.flows",
+    "apps.alerts",
+    "apps.reports",
+    "apps.billing",
 ]
 
 MIDDLEWARE = [
@@ -166,6 +169,10 @@ CELERY_TASK_ROUTES = {
     "configs.backup_device": {"queue": "configs"},
     "checks.run_check": {"queue": "checks"},
     "discovery.run_job": {"queue": "discovery"},
+    "alerts.deliver": {"queue": "notify"},
+    "alerts.evaluate": {"queue": "default"},
+    "reports.generate": {"queue": "maintenance"},
+    "reports.run_schedules": {"queue": "maintenance"},
     "monitoring.rollup_hourly": {"queue": "maintenance"},
     "monitoring.enforce_retention": {"queue": "maintenance"},
 }
@@ -177,6 +184,8 @@ CELERY_BEAT_SCHEDULE = {
     "dispatch-service-checks": {"task": "checks.dispatch", "schedule": 15.0},
     "check-retention": {"task": "checks.enforce_retention", "schedule": 3600.0},
     "flow-retention": {"task": "flows.enforce_retention", "schedule": 3600.0},
+    "alerts-evaluate": {"task": "alerts.evaluate", "schedule": 60.0},
+    "report-schedules": {"task": "reports.run_schedules", "schedule": 300.0},
 }
 
 # --- DRF / JWT / OpenAPI -------------------------------------------------------------------------
@@ -264,7 +273,17 @@ METRIC_ROLLUP_RETENTION_DAYS = env_int("METRIC_ROLLUP_RETENTION_DAYS", 400)
 EVENT_RETENTION_DAYS = env_int("EVENT_RETENTION_DAYS", 180)
 WS_TICKET_TTL = 30
 ALLOW_SELF_REGISTRATION = env_bool("ALLOW_SELF_REGISTRATION", True)
-DEFAULT_ORG_MAX_DEVICES = env_int("DEFAULT_ORG_MAX_DEVICES", 100)
+DEFAULT_PLAN = env("DEFAULT_PLAN", "free")
+PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", "http://localhost:8090")
+EMAIL_BACKEND = env("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
+EMAIL_HOST = env("EMAIL_HOST", "")
+EMAIL_PORT = env_int("EMAIL_PORT", 587)
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "DEN NMS <noreply@localhost>")
+OUTBOUND_ALLOW_HTTP = env_bool("OUTBOUND_ALLOW_HTTP", False)
+OUTBOUND_ALLOW_CIDRS = env_list("OUTBOUND_ALLOW_CIDRS")
 
 # --- Logging (secrets are redacted by a filter on every handler) ---------------------------------
 LOGGING = {

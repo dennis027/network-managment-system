@@ -21,8 +21,8 @@ def _clear_cache():
     cache.clear()
 
 
-def make_org(name="Acme ISP", cidrs=("10.0.0.0/8",), max_devices=100):
-    org = Organization.objects.create(name=name, max_devices=max_devices)
+def make_org(name="Acme ISP", cidrs=("10.0.0.0/8",), max_devices=100, plan="enterprise"):
+    org = Organization.objects.create(name=name, max_devices=max_devices, plan=plan)
     MonitoringProfile.create_default(org)
     for cidr in cidrs:
         AuthorisedNetwork.objects.create(organization=org, cidr=cidr)

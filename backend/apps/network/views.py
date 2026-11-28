@@ -26,6 +26,7 @@ class ReadOnlyTenantViewSet(TenantQuerysetMixin, viewsets.ReadOnlyModelViewSet):
 
 
 class PPPSessionViewSet(ReadOnlyTenantViewSet):
+    device_lookup = "device"
     queryset = PPPSession.objects.select_related("device")
     serializer_class = simple_serializer(PPPSession, ["device_name"])
     filterset_fields = ["device", "service", "active"]
@@ -34,6 +35,7 @@ class PPPSessionViewSet(ReadOnlyTenantViewSet):
 
 
 class WirelessClientViewSet(ReadOnlyTenantViewSet):
+    device_lookup = "device"
     queryset = WirelessClient.objects.select_related("device")
     serializer_class = simple_serializer(WirelessClient, ["device_name"])
     filterset_fields = ["device", "active", "interface"]
@@ -42,6 +44,7 @@ class WirelessClientViewSet(ReadOnlyTenantViewSet):
 
 
 class DhcpLeaseViewSet(ReadOnlyTenantViewSet):
+    device_lookup = "device"
     queryset = DhcpLease.objects.select_related("device")
     serializer_class = simple_serializer(DhcpLease, ["device_name"])
     filterset_fields = ["device", "status"]
@@ -102,16 +105,21 @@ class RouterStateViewSet(ReadOnlyTenantViewSet):
 
 class TopologyView(APIView):
     permission_classes = [OrgPermission]
+    customer_ok = True
 
     def get(self, request):
-        graph = topology.build(request.organization)
+        from apps.core.tenancy import allowed_device_ids
+
+        graph = topology.build(request.organization, allowed_device_ids(request))
         layout = TopologyLayout.objects.filter(organization=request.organization, name=request.query_params.get("layout", "default")).first()
         graph["positions"] = layout.positions if layout else {}
         return Response(graph)
 
     def put(self, request):
         """Save node positions: {"positions": {device_id: {"x": .., "y": ..}}}."""
-        if not request._membership.has_role(Role.OPERATOR):
+        from apps.core.tenancy import allowed_device_ids
+
+        if not request._membership.has_role(Role.OPERATOR) or allowed_device_ids(request) is not None:
             return Response({"detail": "Operator role required"}, status=status.HTTP_403_FORBIDDEN)
         positions = request.data.get("positions")
         if not isinstance(positions, dict) or len(positions) > 10000:

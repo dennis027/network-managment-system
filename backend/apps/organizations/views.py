@@ -19,11 +19,20 @@ class OrganizationViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, viewse
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Organization.objects.filter(memberships__user=self.request.user, is_active=True)
+        from django.db.models import Q
+
+        from .models import ROLE_RANK
+
+        msp_parents = [m.organization_id for m in Membership.objects.filter(user=self.request.user) if ROLE_RANK[m.role] >= ROLE_RANK[Role.ADMIN]]
+        return Organization.objects.filter(
+            Q(memberships__user=self.request.user) | Q(parent_id__in=msp_parents), is_active=True
+        ).distinct().order_by("name")
 
     @transaction.atomic
     def perform_create(self, serializer):
-        org = serializer.save()
+        from django.conf import settings
+
+        org = serializer.save(plan=settings.DEFAULT_PLAN)
         Membership.objects.create(organization=org, user=self.request.user, role=Role.OWNER)
         from apps.devices.models import MonitoringProfile
 
@@ -42,6 +51,33 @@ class OrganizationViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, viewse
             record("org.updated", request=request, target=org, metadata=request.data)
             return Response(s.data)
         return Response(OrganizationSerializer(org).data)
+
+    @action(detail=False, methods=["get"], permission_classes=[OrgPermission])
+    def usage(self, request):
+        from apps.billing.limits import usage
+
+        return Response(usage(request.organization))
+
+    @action(detail=False, methods=["get", "post"], permission_classes=[OrgPermission])
+    def customers(self, request):
+        """MSP: list or create managed customer organisations. Requires the `msp` plan feature and admin role."""
+        from apps.billing.limits import require_feature
+
+        org = request.organization
+        if not request._membership.has_role(Role.ADMIN):
+            return Response({"detail": "Admin role required"}, status=status.HTTP_403_FORBIDDEN)
+        require_feature(org, "msp")
+        if request.method == "GET":
+            return Response(OrganizationSerializer(org.customers.filter(is_active=True), many=True).data)
+        s = OrganizationSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        with transaction.atomic():
+            child = s.save(parent=org, plan=request.data.get("plan") if request.data.get("plan") in ("free", "pro", "enterprise") else "pro")
+            from apps.devices.models import MonitoringProfile
+
+            MonitoringProfile.create_default(child)
+        record("msp.customer_created", request=request, target=child, metadata={"customer": child.name})
+        return Response(OrganizationSerializer(child).data, status=status.HTTP_201_CREATED)
 
 
 class MembershipViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
