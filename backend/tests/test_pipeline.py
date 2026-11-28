@@ -128,7 +128,7 @@ def test_dispatch_moves_next_due_and_enqueues_once(device, snmp_cred, django_cap
             counts = scheduler.dispatch_due_polls()
         with django_capture_on_commit_callbacks(execute=True):
             again = scheduler.dispatch_due_polls()
-    assert counts == {"icmp": 1, "snmp": 1, "routeros": 0} and again == {"icmp": 0, "snmp": 0, "routeros": 0}
+    assert counts == {"icmp": 1, "snmp": 1, "routeros": 0, "config": 0} and again == {"icmp": 0, "snmp": 0, "routeros": 0, "config": 0}
     icmp_delay.assert_called_once_with([str(device.pk)])
     snmp_delay.assert_called_once_with(str(device.pk))
     ps = PollState.objects.get(device=device, collector="snmp")
@@ -156,7 +156,7 @@ def test_paused_devices_and_inactive_orgs_are_not_dispatched(device, org):
     PollState.objects.update(next_due=timezone.now() - timedelta(seconds=1))
     org.is_active = False
     org.save()
-    assert scheduler.dispatch_due_polls() == {"icmp": 0, "snmp": 0, "routeros": 0}
+    assert scheduler.dispatch_due_polls() == {"icmp": 0, "snmp": 0, "routeros": 0, "config": 0}
 
 
 # ---- tasks -------------------------------------------------------------------------------------------
@@ -184,7 +184,7 @@ def test_poll_routeros_task_end_to_end(lab_device, ros_server):
     lab_device.refresh_from_db()
     assert lab_device.vendor == "mikrotik" and lab_device.os_version.startswith("RouterOS 7")
     assert lab_device.latest["ppp.pppoe_sessions"] >= 40
-    assert Interface.objects.filter(device=lab_device).count() == 4
+    assert Interface.objects.filter(device=lab_device).exclude(if_type="simple-queue").count() == 4
     ps = PollState.objects.get(device=lab_device, collector="routeros")
     assert ps.consecutive_failures == 0 and ps.last_success_at and ps.last_duration_ms is not None
     assert lab_device.routeros_credential.__class__.objects.get(pk=lab_device.routeros_credential_id).last_used_at

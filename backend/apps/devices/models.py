@@ -46,6 +46,7 @@ class CredentialProfile(TenantModel):
         SNMP_V2C = "snmp_v2c", "SNMP v2c"
         SNMP_V3 = "snmp_v3", "SNMP v3"
         ROUTEROS = "routeros", "MikroTik RouterOS API"
+        SSH = "ssh", "SSH (configuration backups)"
 
     name = models.CharField(max_length=120)
     kind = models.CharField(max_length=16, choices=Kind.choices)
@@ -86,6 +87,8 @@ class MonitoringProfile(TenantModel):
     disk_warning_pct = models.FloatField(default=90.0)
     temperature_warning_c = models.FloatField(default=70.0)
     interface_util_warning_pct = models.FloatField(default=90.0)
+    config_enabled = models.BooleanField(default=True, help_text="Daily configuration backup over SSH when an SSH credential is set")
+    config_interval = models.PositiveIntegerField(default=86400, validators=[MinValueValidator(3600)])
 
     class Meta:
         ordering = ["name"]
@@ -144,6 +147,7 @@ class Device(TenantModel):
     mac_address = models.CharField(max_length=17, blank=True)
     sys_object_id = models.CharField(max_length=128, blank=True)
     sys_description = models.TextField(blank=True)
+    sys_name = models.CharField(max_length=255, blank=True)
 
     site = models.ForeignKey(Site, null=True, blank=True, on_delete=models.SET_NULL, related_name="devices")
     groups = models.ManyToManyField(DeviceGroup, blank=True, related_name="devices")
@@ -157,7 +161,13 @@ class Device(TenantModel):
     routeros_credential = models.ForeignKey(
         CredentialProfile, null=True, blank=True, on_delete=models.PROTECT, related_name="routeros_devices"
     )
+    ssh_credential = models.ForeignKey(
+        CredentialProfile, null=True, blank=True, on_delete=models.PROTECT, related_name="ssh_devices"
+    )
+    ssh_host_key_sha256 = models.CharField(max_length=64, blank=True, help_text="Pinned on first connection (TOFU) unless set")
     monitoring_enabled = models.BooleanField(default=True)
+    flow_enabled = models.BooleanField(default=False, help_text="Accept NetFlow/IPFIX/sFlow exported from management_ip")
+    flow_sampling_rate = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
 
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.UNKNOWN, db_index=True)
     status_reasons = models.JSONField(default=list, blank=True)
@@ -217,6 +227,14 @@ class DeviceEvent(TenantModel):
         POLL_RECOVERED = "poll_recovered", "Collector recovered"
         THRESHOLD = "threshold", "Threshold crossed"
         DISCOVERED = "discovered", "Device adopted from discovery"
+        NEW_MAC = "new_mac", "New MAC address on the network"
+        VPN_CONNECTED = "vpn_connected", "VPN session started"
+        VPN_DISCONNECTED = "vpn_disconnected", "VPN session ended"
+        FIREWALL_CHANGE = "firewall_change", "Firewall rules changed"
+        CONFIG_CHANGE = "config_change", "Configuration changed"
+        HOST_KEY_CHANGED = "host_key_changed", "SSH host key changed"
+        CHECK_FAILED = "check_failed", "Service check failing"
+        CHECK_RECOVERED = "check_recovered", "Service check recovered"
 
     class Severity(models.TextChoices):
         INFO = "info", "Info"

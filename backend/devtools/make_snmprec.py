@@ -70,6 +70,20 @@ def build():
     # combinations refuse to encode as INTEGER (the agent then silently drops the response).
     for cpu, load in zip(range(1, 5), (14, 31, 22, 9)):
         add(f"1.3.6.1.2.1.25.3.3.1.2.{cpu}", "2", str(load))
+    # LLDP: local port 2 (ether2) sees the RouterOS lab device (lldpRemTable index timeMark.localPort.remIndex)
+    add("1.0.8802.1.1.2.1.3.7.1.3.2", "4", "ether2")
+    add("1.0.8802.1.1.2.1.3.7.1.4.2", "4", "ether2")
+    add("1.0.8802.1.1.2.1.4.1.1.4.0.2.1", "2", "4")
+    add("1.0.8802.1.1.2.1.4.1.1.5.0.2.1", "4x", "4c5e0c99aa01")
+    add("1.0.8802.1.1.2.1.4.1.1.6.0.2.1", "2", "5")
+    add("1.0.8802.1.1.2.1.4.1.1.7.0.2.1", "4", "ether2")
+    add("1.0.8802.1.1.2.1.4.1.1.8.0.2.1", "4", "ether2")
+    add("1.0.8802.1.1.2.1.4.1.1.9.0.2.1", "4", "lab-ccr-api")
+    add("1.0.8802.1.1.2.1.4.1.1.10.0.2.1", "4", "MikroTik RouterOS 7.16.2")
+    add("1.0.8802.1.1.2.1.4.2.1.3.0.2.1.1.4.172.31.250.11", "2", "2")
+    # ARP (ipNetToMediaPhysAddress, index ifIndex.ip)
+    for host in (20, 21, 22):
+        add(f"1.3.6.1.2.1.4.22.1.2.4.192.168.1.{host}", "4x", f"02aabbcc00{host:02x}")
     add("1.3.6.1.4.1.14988.1.1.3.10.0", "2", "440")
     add("1.3.6.1.4.1.14988.1.1.3.11.0", "2", "530")
     add("1.3.6.1.4.1.14988.1.1.4.4.0", "4", "7.16.2")

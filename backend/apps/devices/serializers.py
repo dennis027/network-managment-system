@@ -117,6 +117,7 @@ class DeviceSerializer(serializers.ModelSerializer):
     monitoring_profile = OrgScopedPrimaryKeyRelatedField(queryset=MonitoringProfile.objects.all(), required=False)
     snmp_credential = OrgScopedPrimaryKeyRelatedField(queryset=CredentialProfile.objects.all(), required=False, allow_null=True)
     routeros_credential = OrgScopedPrimaryKeyRelatedField(queryset=CredentialProfile.objects.all(), required=False, allow_null=True)
+    ssh_credential = OrgScopedPrimaryKeyRelatedField(queryset=CredentialProfile.objects.all(), required=False, allow_null=True)
     site_name = serializers.CharField(source="site.name", read_only=True, default=None)
 
     class Meta:
@@ -124,12 +125,12 @@ class DeviceSerializer(serializers.ModelSerializer):
         fields = [
             "id", "name", "management_ip", "hostname", "device_type", "vendor", "model", "serial_number",
             "os_version", "mac_address", "sys_object_id", "sys_description", "site", "site_name", "groups",
-            "tags", "metadata", "monitoring_profile", "snmp_credential", "routeros_credential",
-            "monitoring_enabled", "status", "status_reasons", "status_changed_at", "last_seen_at",
+            "tags", "metadata", "monitoring_profile", "snmp_credential", "routeros_credential", "ssh_credential",
+            "ssh_host_key_sha256", "flow_enabled", "flow_sampling_rate", "sys_name", "monitoring_enabled", "status", "status_reasons", "status_changed_at", "last_seen_at",
             "uptime_seconds", "last_boot_at", "latest", "created_at", "updated_at",
         ]
         read_only_fields = [
-            "id", "sys_object_id", "sys_description", "status", "status_reasons", "status_changed_at",
+            "id", "sys_object_id", "sys_description", "sys_name", "ssh_host_key_sha256", "status", "status_reasons", "status_changed_at",
             "last_seen_at", "uptime_seconds", "last_boot_at", "latest", "created_at", "updated_at",
         ]
 
@@ -163,6 +164,9 @@ class DeviceSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"snmp_credential": "Must be an SNMP credential profile"})
         if ros is not None and ros.kind != CredentialProfile.Kind.ROUTEROS:
             raise serializers.ValidationError({"routeros_credential": "Must be a RouterOS credential profile"})
+        ssh = attrs.get("ssh_credential", getattr(self.instance, "ssh_credential", None))
+        if ssh is not None and ssh.kind != CredentialProfile.Kind.SSH:
+            raise serializers.ValidationError({"ssh_credential": "Must be an SSH credential profile"})
         org = self.context["organization"]
         if self.instance is None:
             if Device.objects.filter(organization=org).count() >= org.max_devices:

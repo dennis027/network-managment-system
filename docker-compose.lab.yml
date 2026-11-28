@@ -6,6 +6,7 @@
 #
 # lab-snmp     172.31.250.10  snmpsim agent, UDP 1161, community "mikrotik-lab" (+ SNMPv3 user nmslab)
 # lab-routeros 172.31.250.11  RouterOS API protocol simulator, TCP 8728, user "nms"
+#                             + SSH simulator (lab-ssh) on TCP 2222 for configuration backups
 # Both speak the real protocols; the platform polls them exactly like hardware. They are tagged
 # "simulated" by lab_setup so nobody mistakes them for real routers.
 
@@ -36,6 +37,23 @@ services:
     networks: {lab-net: {ipv4_address: 172.31.250.11}}
     healthcheck: {disable: true}
     depends_on: [lab-snmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    read_only: true
+    tmpfs: ["/tmp"]
+
+  lab-ssh:
+    image: den-nms-backend:dev
+    restart: unless-stopped
+    entrypoint: []
+    command: ["python", "-m", "devtools.fake_ssh", "--port", "2222"]
+    environment:
+      FAKE_SSH_USER: nms
+      FAKE_SSH_PASSWORD: ${LAB_ROUTEROS_PASSWORD:?set in .env}
+    # Shares lab-routeros' network namespace: one "router" at 172.31.250.11 with API (8728) and SSH (2222).
+    network_mode: "service:lab-routeros"
+    depends_on: [lab-routeros]
+    healthcheck: {disable: true}
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
     read_only: true

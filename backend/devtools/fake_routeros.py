@@ -93,6 +93,14 @@ class SimulatedRouter:
             {"name": "bridge-lan", "type": "bridge", "rate": (2_000_000, 8_000_000), "running": True, "mac": "4C:5E:0C:11:22:02"},
         ]
         self.lock = threading.Lock()
+        # Mutable lab state so tests/demos can change config and sessions.
+        self.firewall_filter = [
+            {".id": "*1", "chain": "input", "action": "accept", "connection-state": "established,related", "bytes": "0", "packets": "0"},
+            {".id": "*2", "chain": "input", "action": "drop", "in-interface": "ether1-wan", "bytes": "0", "packets": "0"},
+        ]
+        self.firewall_nat = [{".id": "*1", "chain": "srcnat", "action": "masquerade", "out-interface": "ether1-wan", "bytes": "0"}]
+        self.vpn_users = ["branch-office"]
+        self.extra_arp = []
 
     def reboot(self):
         with self.lock:
@@ -142,18 +150,41 @@ class SimulatedRouter:
             n = 40 + self.rng.randint(0, 5)
             rows = [{".id": f"*{i:X}", "name": f"customer{i:03d}", "service": "pppoe", "caller-id": f"AA:BB:CC:00:{i // 256:02X}:{i % 256:02X}",
                      "address": f"100.64.{i // 250}.{i % 250 + 2}", "uptime": fmt_duration(min(up, 3600 * (i % 48 + 1)))} for i in range(n)]
-            rows.append({".id": "*FFF", "name": "branch-office", "service": "l2tp", "address": "10.255.0.2", "uptime": "2d1h"})
+            for j, user in enumerate(self.vpn_users):
+                rows.append({".id": f"*F{j:02X}", "name": user, "service": "l2tp", "address": f"10.255.0.{j + 2}", "uptime": "2d1h"})
             return rows
         if path == "/ip/dhcp-server/lease":
-            return [{".id": f"*{i:X}", "address": f"192.168.88.{i + 10}", "status": "bound" if i % 7 else "waiting"} for i in range(60)]
+            return [{".id": f"*{i:X}", "address": f"192.168.88.{i + 10}", "mac-address": f"02:00:00:00:01:{i:02X}",
+                     "host-name": f"host-{i}", "server": "dhcp-lan", "status": "bound" if i % 7 else "waiting"} for i in range(60)]
+        if path == "/ip/arp":
+            rows = [{".id": f"*{i:X}", "address": f"192.168.88.{i + 10}", "mac-address": f"02:00:00:00:01:{i:02X}", "interface": "bridge-lan"}
+                    for i in range(0, 60, 7)]
+            return rows + list(self.extra_arp)
+        if path == "/ip/neighbor":
+            return [{".id": "*1", "interface": "ether2,bridge-lan", "address": "172.31.250.10", "mac-address": "4C:5E:0C:11:22:02",
+                     "identity": "lab-snmp-ccr", "platform": "MikroTik", "board": "CCR2004-16G-2S+", "interface-name": "ether2"}]
+        if path == "/queue/simple":
+            return [{".id": f"*{i:X}", "name": f"customer{i:03d}", "target": f"192.168.88.{i + 10}/32", "max-limit": "10M/20M",
+                     "bytes": f"{int(40_000 * (i + 1) * up)}/{int(160_000 * (i + 1) * up)}", "rate": "0/0", "disabled": "false", "dynamic": "false"}
+                    for i in range(5)]
+        if path == "/ip/firewall/filter":
+            return list(self.firewall_filter)
+        if path == "/ip/firewall/nat":
+            return list(self.firewall_nat)
+        if path == "/ip/firewall/address-list":
+            return [{".id": f"*{i}", "list": "blocked", "address": f"203.0.113.{i}"} for i in range(1, 8)]
+        if path == "/ip/route":
+            return [{".id": f"*{i}", "dst-address": f"10.{i}.0.0/16", "gateway": "172.31.250.1"} for i in range(1, 13)]
+        if path == "/ip/address":
+            return [{".id": "*1", "address": "172.31.250.11/24", "interface": "ether1-wan"}]
         if path == "/interface/wifi/registration-table":
             raise LookupError("no such command prefix")  # exercise the v6/wireless-package fallback
         if path == "/interface/wireless/registration-table":
             return [{".id": f"*{i}", "interface": "wlan1", "mac-address": f"DC:A6:32:00:00:{i:02X}",
                      "signal-strength": f"-{55 + i}dBm@HT20", "uptime": "1h2m"} for i in range(12)]
         if path == "/interface/wireguard/peers":
-            return [{".id": "*1", "interface": "wg0", "public-key": "x", "last-handshake": "41s"},
-                    {".id": "*2", "interface": "wg0", "public-key": "y", "last-handshake": "2h1m"}]
+            return [{".id": "*1", "interface": "wg0", "public-key": "x", "comment": "roadwarrior-anna", "current-endpoint-address": "198.51.100.7", "last-handshake": "41s"},
+                    {".id": "*2", "interface": "wg0", "public-key": "y", "comment": "old-laptop", "last-handshake": "2h1m"}]
         if path == "/ip/firewall/connection/tracking":
             return [{"enabled": "auto", "total-entries": str(1500 + self.rng.randint(0, 300))}]
         raise LookupError("no such command prefix")
@@ -206,6 +237,9 @@ class Handler(socketserver.BaseRequestHandler):
                 except LookupError as exc:
                     write_sentence(sock, "!trap", "=category=0", f"=message={exc}")
                     write_sentence(sock, "!done")
+                    continue
+                if "count-only" in attrs:
+                    write_sentence(sock, "!done", f"=ret={len(rows)}")
                     continue
                 proplist = attrs.get(".proplist")
                 keep = set(proplist.split(",")) if proplist else None

@@ -55,6 +55,10 @@ INSTALLED_APPS = [
     "apps.devices",
     "apps.monitoring",
     "apps.discovery",
+    "apps.network",
+    "apps.configs",
+    "apps.checks",
+    "apps.flows",
 ]
 
 MIDDLEWARE = [
@@ -159,6 +163,8 @@ CELERY_TASK_ROUTES = {
     "monitoring.poll_icmp_batch": {"queue": "icmp"},
     "monitoring.poll_snmp": {"queue": "snmp"},
     "monitoring.poll_routeros": {"queue": "routeros"},
+    "configs.backup_device": {"queue": "configs"},
+    "checks.run_check": {"queue": "checks"},
     "discovery.run_job": {"queue": "discovery"},
     "monitoring.rollup_hourly": {"queue": "maintenance"},
     "monitoring.enforce_retention": {"queue": "maintenance"},
@@ -168,6 +174,9 @@ CELERY_BEAT_SCHEDULE = {
     "worker-heartbeat": {"task": "monitoring.heartbeat_all", "schedule": 30.0},
     "rollup-hourly": {"task": "monitoring.rollup_hourly", "schedule": 300.0},
     "enforce-retention": {"task": "monitoring.enforce_retention", "schedule": 3600.0},
+    "dispatch-service-checks": {"task": "checks.dispatch", "schedule": 15.0},
+    "check-retention": {"task": "checks.enforce_retention", "schedule": 3600.0},
+    "flow-retention": {"task": "flows.enforce_retention", "schedule": 3600.0},
 }
 
 # --- DRF / JWT / OpenAPI -------------------------------------------------------------------------
@@ -239,7 +248,7 @@ MONITORING_DENY_CIDRS = [
     "::/128", "::1/128", "fe80::/10", "ff00::/8",
 ] + env_list("MONITORING_DENY_CIDRS")
 DISCOVERY_MAX_HOSTS = env_int("DISCOVERY_MAX_HOSTS", 1024)
-MIN_POLL_INTERVALS = {"icmp": 10, "snmp": 30, "routeros": 30}
+MIN_POLL_INTERVALS = {"icmp": 10, "snmp": 30, "routeros": 30, "config": 3600}
 ICMP_PING_COUNT = env_int("ICMP_PING_COUNT", 3)
 ICMP_TIMEOUT = float(env("ICMP_TIMEOUT", "1.5"))
 ICMP_PRIVILEGED = env_bool("ICMP_PRIVILEGED", False)

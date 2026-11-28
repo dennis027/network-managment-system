@@ -66,9 +66,10 @@ def ingest_ping(device: Device, result: PingResult, now=None):
 # ---------------------------------------------------------------------------------------------------
 def _apply_facts(device: Device, source: str, reading: DeviceReading, now):
     facts = reading.facts
-    for key in ("sys_object_id", "sys_description"):
+    for key in ("sys_object_id", "sys_description", "sys_name"):
         if facts.get(key):
-            setattr(device, key, facts[key][:128] if key == "sys_object_id" else facts[key])
+            value = facts[key]
+            setattr(device, key, value[:128] if key == "sys_object_id" else value[:255] if key == "sys_name" else value)
     if facts.get("vendor") and device.vendor in (Device.Vendor.UNKNOWN, Device.Vendor.OTHER) and facts["vendor"] in Device.Vendor.values:
         device.vendor = facts["vendor"]
     if facts.get("model") and not device.model:
@@ -151,6 +152,11 @@ def _apply_interfaces(device: Device, source: str, reading: DeviceReading, now, 
                 if iface.monitored:
                     rows.append(("if.in_bps", rin.rate, iface))
                     rows.append(("if.out_bps", rout.rate, iface))
+                    # Byte volume per interval (data-usage accounting); same validity as the rate.
+                    if rin.rate is not None:
+                        rows.append(("if.in_bytes", rin.rate / 8 * elapsed, iface))
+                    if rout.rate is not None:
+                        rows.append(("if.out_bytes", rout.rate / 8 * elapsed, iface))
                     if iface.utilization_pct is not None:
                         rows.append(("if.util_pct", iface.utilization_pct, iface))
                     err_bits = 32 if source == Collector.SNMP else 64
@@ -178,6 +184,10 @@ def ingest_reading(device: Device, source: str, reading: DeviceReading, now=None
     rows = [(name, value, None) for name, value in reading.metrics.items()]
     _apply_interfaces(device, source, reading, now, rows)
     write_samples(device, rows, now)
+    if reading.extra:
+        from apps.network.ingest import ingest_extras
+
+        ingest_extras(device, source, reading.extra, now)
 
     latest = dict(device.latest or {})
     latest.update({k: v for k, v in reading.metrics.items()})
@@ -186,7 +196,7 @@ def ingest_reading(device: Device, source: str, reading: DeviceReading, now=None
     device.last_seen_at = now
     # Explicit fields: status columns belong to reevaluate_status() and are never written from here.
     device.save(update_fields=[
-        "sys_object_id", "sys_description", "vendor", "model", "os_version", "serial_number",
+        "sys_object_id", "sys_description", "sys_name", "vendor", "model", "os_version", "serial_number",
         "uptime_seconds", "last_boot_at", "latest", "last_seen_at", "updated_at",
     ])
     return device

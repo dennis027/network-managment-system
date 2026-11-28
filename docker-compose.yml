@@ -108,7 +108,7 @@ services:
   worker-poller:
     image: den-nms-backend:latest
     restart: unless-stopped
-    command: ["celery", "-A", "config", "worker", "-Q", "icmp,snmp,routeros", "-n", "poller@%h",
+    command: ["celery", "-A", "config", "worker", "-Q", "icmp,snmp,routeros,configs,checks", "-n", "poller@%h",
               "-c", "${POLLER_CONCURRENCY:-16}", "--max-tasks-per-child", "500", "-l", "INFO"]
     environment: *backend-env
     networks: [app-net, monitor-net]
@@ -144,6 +144,24 @@ services:
       timeout: 20s
       retries: 3
       start_period: 30s
+    logging: *logging
+
+  # NetFlow v5/v9 (2055), IPFIX (4739), sFlow (6343) from devices with flow_enabled. Only these UDP
+  # ports are published; datagrams from unregistered exporters are dropped.
+  flow-collector:
+    image: den-nms-backend:latest
+    restart: unless-stopped
+    command: ["python", "manage.py", "flow_collector", "--netflow-port", "2055", "--ipfix-port", "4739", "--sflow-port", "6343"]
+    environment: *backend-env
+    ports:
+      - "${FLOW_BIND_ADDRESS:-0.0.0.0}:2055:2055/udp"
+      - "${FLOW_BIND_ADDRESS:-0.0.0.0}:4739:4739/udp"
+      - "${FLOW_BIND_ADDRESS:-0.0.0.0}:6343:6343/udp"
+    networks: [app-net, monitor-net]
+    depends_on:
+      backend: {condition: service_healthy}
+    <<: *hardening
+    healthcheck: {disable: true}
     logging: *logging
 
   beat:

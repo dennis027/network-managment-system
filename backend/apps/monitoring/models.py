@@ -5,6 +5,7 @@ class Collector(models.TextChoices):
     ICMP = "icmp", "ICMP"
     SNMP = "snmp", "SNMP"
     ROUTEROS = "routeros", "RouterOS API"
+    CONFIG = "config", "Configuration backup (SSH)"
 
 
 class PollState(models.Model):

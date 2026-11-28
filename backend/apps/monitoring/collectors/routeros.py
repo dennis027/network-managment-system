@@ -7,6 +7,7 @@ path here that can modify a router.
 Handles RouterOS v6 and v7 differences (/system/health shape, /interface/wireless vs /interface/wifi).
 """
 import hashlib
+import json
 import re
 import socket
 import ssl
@@ -143,7 +144,109 @@ def collect(api) -> DeviceReading:
     _health(_read(api, "system", "health"), m)
     reading.interfaces = _interfaces(_read(api, "interface"))
     _services(api, reading)
+    _queues(api, reading)
+    _visibility(api, reading)
     return reading
+
+
+def _count(api, *path) -> Optional[int]:
+    """`print count-only` — never pulls large tables (e.g. a BGP full table) over the API."""
+    try:
+        rows = list(api.rawCmd("/" + "/".join(path) + "/print", "=count-only="))
+    except (TrapError, MultiTrapError):
+        return None
+    for row in rows:
+        if "ret" in row:
+            try:
+                return int(row["ret"])
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def _rate_pair(value) -> tuple:
+    """'1500/2600' → (1500, 2600); RouterOS reports simple-queue upload/download as 'up/down'."""
+    try:
+        up, down = str(value).split("/", 1)
+        return int(up), int(down)
+    except (ValueError, AttributeError):
+        return None, None
+
+
+_SI = {"k": 1_000, "M": 1_000_000, "G": 1_000_000_000}
+
+
+def _limit_bps(value) -> Optional[int]:
+    best = 0
+    for part in str(value or "").split("/"):
+        m = re.match(r"^(\d+)([kMG]?)$", part.strip())
+        if m:
+            best = max(best, int(m.group(1)) * _SI.get(m.group(2), 1))
+    return best or None
+
+
+def _queues(api, reading: DeviceReading):
+    """Simple queues are per-customer shapers on ISP routers. They are exposed as pseudo-interfaces
+    named `queue:<name>` so they get rates, history, top-N and reports for free.
+    in = upload from the target (customer → network), out = download to the target."""
+    queues = _read(api, "queue", "simple")
+    reading.extra["simple_queue_count"] = len(queues)
+    for q in queues[:5000]:
+        if q.get("dynamic") in (True, "true"):
+            continue  # PPP dynamic queues duplicate the <pppoe-…> interfaces already polled
+        up, down = _rate_pair(q.get("bytes"))
+        reading.interfaces.append(
+            InterfaceReading(
+                name=f"queue:{q.get('name', '')}"[:128],
+                description=str(q.get("target", ""))[:255],
+                if_type="simple-queue",
+                speed_bps=_limit_bps(q.get("max-limit")),
+                admin_up=not bool(q.get("disabled", False)),
+                oper_up=not bool(q.get("disabled", False)),
+                in_octets=up,
+                out_octets=down,
+                counter_bits=64,
+            )
+        )
+
+
+_VOLATILE = {"bytes", "packets", ".nextid", "dynamic", "invalid"}
+
+
+def _rules_hash(*tables) -> str:
+    canon = [[{k: v for k, v in sorted(r.items()) if k not in _VOLATILE} for r in t] for t in tables]
+    return hashlib.sha256(json.dumps(canon, default=str, sort_keys=True).encode()).hexdigest()
+
+
+def _visibility(api, reading: DeviceReading):
+    """Read-only configuration visibility: firewall fingerprint + counts, ARP and neighbours."""
+    filt = _read(api, "ip", "firewall", "filter")
+    nat = _read(api, "ip", "firewall", "nat")
+    reading.extra["router_state"] = {
+        "firewall_sha256": _rules_hash(filt, nat),
+        "filter_rules": len(filt),
+        "nat_rules": len(nat),
+        "address_list_entries": _count(api, "ip", "firewall", "address-list") or 0,
+        "routes": _count(api, "ip", "route") or 0,
+        "simple_queues": reading.extra.get("simple_queue_count", 0),
+    }
+    reading.extra["arp"] = [
+        {"address": str(r.get("address", "")), "mac": str(r.get("mac-address", "")).lower(), "interface": str(r.get("interface", ""))}
+        for r in _read(api, "ip", "arp")[:20000]
+        if r.get("mac-address")
+    ]
+    reading.extra["neighbors"] = [
+        {
+            "protocol": "mndp",
+            "local_interface": str(r.get("interface", "")).split(",")[0],
+            "remote_name": str(r.get("identity", "")),
+            "remote_address": str(r.get("address", "") or r.get("address4", "")),
+            "remote_mac": str(r.get("mac-address", "")).lower(),
+            "remote_port": str(r.get("interface-name", "")),
+            "remote_platform": " ".join(x for x in (str(r.get("platform", "")), str(r.get("board", ""))) if x),
+        }
+        for r in _read(api, "ip", "neighbor")[:2000]
+    ]
 
 
 def _health(rows: list, metrics: dict):
@@ -217,11 +320,21 @@ def _services(api, reading: DeviceReading):
         for s in ppp[:5000]
     ]
 
-    leases = _read(api, "ip", "dhcp-server", "lease", proplist=["status"])
+    leases = _read(api, "ip", "dhcp-server", "lease")
     m["dhcp.bound_leases"] = float(sum(1 for lease in leases if lease.get("status") == "bound"))
+    reading.extra["dhcp_leases"] = [
+        {"address": str(l.get("address", "")), "mac": str(l.get("mac-address", "")).lower(), "hostname": str(l.get("host-name", "")),
+         "status": str(l.get("status", "")), "server": str(l.get("server", ""))}
+        for l in leases[:20000]
+    ]
 
     regs = _read(api, "interface", "wifi", "registration-table") or _read(api, "interface", "wireless", "registration-table")
     m["wireless.clients"] = float(len(regs))
+    reading.extra["wireless_clients"] = [
+        {"mac": str(r.get("mac-address", "")).lower(), "interface": str(r.get("interface", "")),
+         "signal": str(r.get("signal") or r.get("signal-strength") or ""), "uptime_seconds": parse_duration(r.get("uptime"))}
+        for r in regs[:5000]
+    ]
     signals = []
     for r in regs:
         raw = str(r.get("signal") or r.get("signal-strength") or "")
@@ -236,6 +349,11 @@ def _services(api, reading: DeviceReading):
         recent = [p for p in peers if (parse_duration(p.get("last-handshake")) or 10**9) < 180]
         m["wireguard.peers_total"] = float(len(peers))
         m["wireguard.peers_active"] = float(len(recent))
+        reading.extra["ppp_sessions"] += [
+            {"name": str(p.get("comment") or p.get("name") or str(p.get("public-key", ""))[:16]), "service": "wireguard",
+             "address": str(p.get("current-endpoint-address", "")), "caller_id": "", "uptime_seconds": None}
+            for p in recent
+        ]
 
     tracking = (_read(api, "ip", "firewall", "connection", "tracking") or [{}])[0]
     if _num(tracking.get("total-entries")) is not None:

@@ -19,6 +19,8 @@ def wanted_collectors(device: Device) -> set:
         wanted.add(Collector.SNMP)
     if profile.routeros_enabled and device.routeros_credential_id:
         wanted.add(Collector.ROUTEROS)
+    if profile.config_enabled and device.ssh_credential_id:
+        wanted.add(Collector.CONFIG)
     return wanted
 
 

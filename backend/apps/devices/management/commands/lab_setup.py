@@ -38,9 +38,14 @@ class Command(BaseCommand):
             defaults={"options": {"transport": "plain", "port": 8728, "tls_verify": None, "tls_fingerprint": "", "ca_pem": ""},
                       "secret": {"username": "nms", "password": routeros_password}},
         )
+        ssh_cred, _ = CredentialProfile.objects.get_or_create(
+            organization=org, name="Lab SSH", kind="ssh",
+            defaults={"options": {"port": 2222, "host_key_sha256": ""}, "secret": {"username": "nms", "password": routeros_password}},
+        )
         for name, ip, kwargs in [
             ("LAB snmpsim CCR (simulated)", "172.31.250.10", {"snmp_credential": snmp_cred}),
-            ("LAB RouterOS API (simulated)", "172.31.250.11", {"routeros_credential": ros_cred, "vendor": "mikrotik"}),
+            ("LAB RouterOS API (simulated)", "172.31.250.11",
+             {"routeros_credential": ros_cred, "ssh_credential": ssh_cred, "vendor": "mikrotik", "flow_enabled": True}),
         ]:
             device, created = Device.objects.get_or_create(
                 organization=org, management_ip=ip,

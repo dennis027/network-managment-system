@@ -107,6 +107,18 @@ def validate(kind: str, options: dict, secret: dict):
             "ca_pem": ca_pem if transport == "tls" and verify == "ca" else "",
         }
         secret = {"username": secret.get("username", ""), "password": secret.get("password", "")}
+    elif kind == "ssh":
+        if not secret.get("username"):
+            errors["username"] = "Username is required"
+        if not secret.get("password") and not secret.get("private_key"):
+            errors["password"] = "A password or a private_key (OpenSSH/PEM) is required"
+        if secret.get("private_key") and "PRIVATE KEY" not in secret["private_key"]:
+            errors["private_key"] = "Expected a PEM/OpenSSH private key"
+        pin = str(options.get("host_key_sha256", "")).lower().replace(":", "").strip()
+        if pin and not FINGERPRINT_RE.match(pin):
+            errors["host_key_sha256"] = "SHA-256 host key fingerprint as 64 hex characters"
+        options = {"port": _port(options.get("port"), 22), "host_key_sha256": pin}
+        secret = {k: secret[k] for k in ("username", "password", "private_key", "key_passphrase") if secret.get(k)}
     else:
         raise ValidationError({"kind": "Unsupported credential kind"})
 
@@ -128,4 +140,6 @@ def security_warnings(kind: str, options: dict) -> list:
             warnings.append("Plain RouterOS API (8728) sends the password in clear text; use API-SSL (8729)")
         elif options.get("tls_verify") == "none":
             warnings.append("TLS certificate is not verified; vulnerable to man-in-the-middle")
+    if kind == "ssh" and not options.get("host_key_sha256"):
+        warnings.append("Host key not pinned: trusted on first use, then enforced per device")
     return warnings

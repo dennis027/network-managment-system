@@ -23,7 +23,9 @@ def next_interval(ps: PollState) -> float:
     return interval * random.uniform(0.95, 1.05)
 
 
-def _enqueue(icmp_ids, snmp_ids, routeros_ids):
+def _enqueue(icmp_ids, snmp_ids, routeros_ids, config_ids=()):
+    from apps.configs.tasks import backup_device
+
     from . import tasks
 
     batch = settings.ICMP_BATCH_SIZE
@@ -33,6 +35,8 @@ def _enqueue(icmp_ids, snmp_ids, routeros_ids):
         tasks.poll_snmp.delay(device_id)
     for device_id in routeros_ids:
         tasks.poll_routeros.delay(device_id)
+    for device_id in config_ids:
+        backup_device.delay(device_id)
 
 
 def _dispatch(queryset, now) -> dict:
@@ -42,12 +46,14 @@ def _dispatch(queryset, now) -> dict:
             .select_related("device__monitoring_profile")
             .order_by("next_due")[: settings.POLL_DISPATCH_LIMIT]
         )
-        buckets = {Collector.ICMP: [], Collector.SNMP: [], Collector.ROUTEROS: []}
+        buckets = {Collector.ICMP: [], Collector.SNMP: [], Collector.ROUTEROS: [], Collector.CONFIG: []}
         for ps in due:
             ps.next_due = now + timedelta(seconds=next_interval(ps))
             buckets[ps.collector].append(str(ps.device_id))
         PollState.objects.bulk_update(due, ["next_due"])
-        transaction.on_commit(lambda: _enqueue(buckets[Collector.ICMP], buckets[Collector.SNMP], buckets[Collector.ROUTEROS]))
+        transaction.on_commit(
+            lambda: _enqueue(buckets[Collector.ICMP], buckets[Collector.SNMP], buckets[Collector.ROUTEROS], buckets[Collector.CONFIG])
+        )
     return {k: len(v) for k, v in buckets.items()}
 
 

@@ -42,6 +42,11 @@ MTXR_SERIAL = "1.3.6.1.4.1.14988.1.1.7.3.0"
 MTXR_VERSION = "1.3.6.1.4.1.14988.1.1.4.4.0"
 CISCO_CPU_5MIN = "1.3.6.1.4.1.9.9.109.1.1.1.1.8"
 CISCO_MEMPOOL = "1.3.6.1.4.1.9.9.48.1.1.1"  # .5 used, .6 free
+LLDP_LOC_PORT = "1.0.8802.1.1.2.1.3.7.1"  # index localPortNum: .3 portId, .4 portDesc
+LLDP_REM = "1.0.8802.1.1.2.1.4.1.1"  # index timeMark.localPortNum.remIndex: .5 chassisId .7 portId .8 portDesc .9 sysName .10 sysDesc
+LLDP_REM_MAN_ADDR = "1.0.8802.1.1.2.1.4.2.1"  # index ...remIndex.addrSubtype.len.addr: .3 ifSubtype
+CDP_CACHE = "1.3.6.1.4.1.9.9.23.1.2.1.1"  # index ifIndex.devIndex: .4 address .6 deviceId .7 devicePort .8 platform
+ARP_PHYS = "1.3.6.1.2.1.4.22.1.2"  # ipNetToMediaPhysAddress, index ifIndex.a.b.c.d
 
 IF_TYPES = {
     1: "other", 6: "ethernet", 23: "ppp", 24: "loopback", 53: "virtual", 71: "wireless", 117: "gigabit-ethernet",
@@ -271,12 +276,75 @@ async def collect(client) -> DeviceReading:
         reading.metrics["cpu.load_pct"] = round(sum(loads) / len(loads), 2)
     reading.metrics.update(_storage(storage_rows))
 
+    await _neighbours_and_arp(client, reading)
+
     vendor = reading.facts.get("vendor")
     if vendor == "mikrotik":
         await _mikrotik_extras(client, reading)
     elif vendor == "cisco":
         await _cisco_extras(client, reading)
     return reading
+
+
+def _printable(value) -> str:
+    """Chassis/port IDs are often MAC addresses in raw octets."""
+    if isinstance(value, bytes) and len(value) == 6 and not value.isascii():
+        return mac(value)
+    if isinstance(value, bytes) and len(value) == 6 and any(b < 32 for b in value):
+        return mac(value)
+    return text(value)
+
+
+async def _neighbours_and_arp(client, reading: DeviceReading):
+    by_index = {str(i.if_index): i.name for i in reading.interfaces if i.if_index is not None}
+    neighbours = []
+
+    loc = _columns(await _safe_walk(client, LLDP_LOC_PORT))
+    rem = await _safe_walk(client, LLDP_REM)
+    if rem:
+        addrs = {}
+        for suffix in (await _safe_walk(client, LLDP_REM_MAN_ADDR)):
+            parts = suffix.split(".")
+            # col.timeMark.localPort.remIndex.subtype.len.a.b.c.d  (subtype 1 = IPv4)
+            if len(parts) >= 10 and parts[4] == "1" and parts[5] == "4":
+                addrs[(parts[2], parts[3])] = ".".join(parts[6:10])
+        rows = {}
+        for suffix, value in rem.items():
+            parts = suffix.split(".")
+            if len(parts) >= 4:
+                rows.setdefault((parts[2], parts[3]), {})[int(parts[0])] = value
+        for (port, idx), row in rows.items():
+            local = loc.get(port, {})
+            neighbours.append({
+                "protocol": "lldp",
+                "local_interface": text(local.get(4)) or text(local.get(3)) or by_index.get(port, port),
+                "remote_name": text(row.get(9)),
+                "remote_address": addrs.get((port, idx), ""),
+                "remote_mac": _printable(row.get(5)) if isinstance(row.get(5), bytes) and len(row.get(5)) == 6 else "",
+                "remote_port": _printable(row.get(7)) or text(row.get(8)),
+                "remote_platform": text(row.get(10))[:128],
+            })
+
+    for index, row in _columns(await _safe_walk(client, CDP_CACHE)).items():
+        if_index = index.split(".")[0]
+        addr = row.get(4)
+        neighbours.append({
+            "protocol": "cdp",
+            "local_interface": by_index.get(if_index, if_index),
+            "remote_name": text(row.get(6)),
+            "remote_address": ".".join(str(b) for b in addr) if isinstance(addr, bytes) and len(addr) == 4 else "",
+            "remote_mac": "",
+            "remote_port": text(row.get(7)),
+            "remote_platform": text(row.get(8))[:128],
+        })
+    reading.extra["neighbors"] = neighbours
+
+    arp = []
+    for suffix, value in (await _safe_walk(client, ARP_PHYS)).items():
+        parts = suffix.split(".")
+        if len(parts) == 5 and mac(value):
+            arp.append({"address": ".".join(parts[1:]), "mac": mac(value), "interface": by_index.get(parts[0], parts[0])})
+    reading.extra["arp"] = arp[:20000]
 
 
 async def _mikrotik_extras(client, reading: DeviceReading):
