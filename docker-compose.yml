@@ -1,0 +1,212 @@
+# DEN NMS — application stack.
+#
+#   cp .env.example .env   # fill in secrets
+#   docker compose up -d --build
+#   docker compose exec backend python manage.py createsuperuser
+#
+# Networks (fixed subnets so the platform can refuse to poll its own infrastructure):
+#   edge        172.30.30.0/24  nginx only; the single published port
+#   app-net     172.30.10.0/24  internal, no egress: postgres, redis, backend, workers, beat
+#   monitor-net 172.30.20.0/24  egress for the Celery workers that talk to managed devices
+# All three are in MONITORING_DENY_CIDRS, so no tenant can point a poller (or a RouterOS "port") at
+# Postgres/Redis/the Docker host. See docs/deployment.md and docs/security.md.
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "20m", max-file: "5"}
+
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  read_only: true
+  tmpfs: ["/tmp:size=64m"]
+
+x-backend-env: &backend-env
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set in .env}
+  JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?set in .env}
+  FIELD_ENCRYPTION_KEYS: ${FIELD_ENCRYPTION_KEYS:?set in .env}
+  DJANGO_DEBUG: "false"
+  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1},backend
+  DJANGO_CSRF_TRUSTED_ORIGINS: ${PUBLIC_BASE_URL:-http://localhost:8090}
+  SECURE_COOKIES: ${SECURE_COOKIES:-false}
+  SECURE_HSTS_SECONDS: ${SECURE_HSTS_SECONDS:-0}
+  POSTGRES_HOST: postgres
+  POSTGRES_DB: ${POSTGRES_DB:-den_nms}
+  POSTGRES_USER: ${POSTGRES_USER:-den_nms}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+  REDIS_URL: redis://default:${REDIS_PASSWORD:?set in .env}@redis:6379/0
+  REDIS_CACHE_URL: redis://default:${REDIS_PASSWORD}@redis:6379/1
+  MONITORING_DENY_CIDRS: 172.30.10.0/24,172.30.20.0/24,172.30.30.0/24,${MONITORING_DENY_CIDRS_EXTRA:-}
+  ALLOW_SELF_REGISTRATION: ${ALLOW_SELF_REGISTRATION:-true}
+  DEFAULT_ORG_MAX_DEVICES: ${DEFAULT_ORG_MAX_DEVICES:-100}
+  ICMP_BATCH_SIZE: ${ICMP_BATCH_SIZE:-50}
+  SNMP_TIMEOUT: ${SNMP_TIMEOUT:-2}
+  SNMP_RETRIES: ${SNMP_RETRIES:-1}
+  ROUTEROS_TIMEOUT: ${ROUTEROS_TIMEOUT:-8}
+  METRIC_RAW_RETENTION_DAYS: ${METRIC_RAW_RETENTION_DAYS:-7}
+  METRIC_ROLLUP_RETENTION_DAYS: ${METRIC_ROLLUP_RETENTION_DAYS:-400}
+  EVENT_RETENTION_DAYS: ${EVENT_RETENTION_DAYS:-180}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
+services:
+  postgres:
+    image: postgres:16.4-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-den_nms}
+      POSTGRES_USER: ${POSTGRES_USER:-den_nms}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    networks: [app-net]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    # AOF so queued polls/discovery survive a restart; password required.
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?set in .env}", "--maxmemory-policy", "noeviction"]
+    volumes: [redisdata:/data]
+    networks: [app-net]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    cap_add: [SETGID, SETUID, CHOWN]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    logging: *logging
+
+  backend:
+    build: {context: ./backend, target: base}
+    image: den-nms-backend:latest
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      RUN_MIGRATIONS: "1"
+    volumes: [static:/app/staticfiles]
+    networks: [app-net]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    <<: *hardening
+    logging: *logging
+
+  # Pollers: the only containers that talk to managed devices. No capabilities needed: ICMP uses
+  # unprivileged datagram sockets permitted by ping_group_range (GID 10001 is inside the range).
+  worker-poller:
+    image: den-nms-backend:latest
+    restart: unless-stopped
+    command: ["celery", "-A", "config", "worker", "-Q", "icmp,snmp,routeros", "-n", "poller@%h",
+              "-c", "${POLLER_CONCURRENCY:-16}", "--max-tasks-per-child", "500", "-l", "INFO"]
+    environment: *backend-env
+    networks: [app-net, monitor-net]
+    sysctls:
+      net.ipv4.ping_group_range: "0 2147483647"
+    depends_on:
+      backend: {condition: service_healthy}
+    <<: *hardening
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping -d poller@$$HOSTNAME --timeout 10 | grep -q pong"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 30s
+    logging: *logging
+
+  # Discovery sweeps, rollups, retention. Discovery also sends ICMP/SNMP, so it shares monitor-net.
+  worker-default:
+    image: den-nms-backend:latest
+    restart: unless-stopped
+    command: ["celery", "-A", "config", "worker", "-Q", "default,discovery,maintenance", "-n", "default@%h",
+              "-c", "4", "--max-tasks-per-child", "200", "-l", "INFO"]
+    environment: *backend-env
+    networks: [app-net, monitor-net]
+    sysctls:
+      net.ipv4.ping_group_range: "0 2147483647"
+    depends_on:
+      backend: {condition: service_healthy}
+    <<: *hardening
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping -d default@$$HOSTNAME --timeout 10 | grep -q pong"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 30s
+    logging: *logging
+
+  beat:
+    image: den-nms-backend:latest
+    restart: unless-stopped
+    command: ["celery", "-A", "config", "beat", "-s", "/tmp/celerybeat-schedule", "-l", "INFO"]
+    environment: *backend-env
+    healthcheck: {disable: true}  # liveness is visible via /api/health/workers/ (heartbeats are beat-driven)
+    networks: [app-net]
+    depends_on:
+      backend: {condition: service_healthy}
+    <<: *hardening
+    logging: *logging
+
+  nginx:
+    image: nginxinc/nginx-unprivileged:1.27-alpine
+    restart: unless-stopped
+    ports: ["${NMS_BIND_ADDRESS:-127.0.0.1}:${NMS_HTTP_PORT:-8090}:8080"]
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - static:/srv/static:ro
+    networks: [edge, app-net]
+    depends_on:
+      backend: {condition: service_healthy}
+    <<: *hardening
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/api/health/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *logging
+
+  db-backup:
+    image: postgres:16.4-alpine
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:-den_nms}
+      PGUSER: ${POSTGRES_USER:-den_nms}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    entrypoint: ["/bin/sh", "/scripts/backup-loop.sh"]
+    volumes:
+      - ./scripts/backup-loop.sh:/scripts/backup-loop.sh:ro
+      - ./backups:/backups
+    networks: [app-net]
+    depends_on:
+      postgres: {condition: service_healthy}
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    logging: *logging
+
+networks:
+  edge:
+    ipam: {config: [{subnet: 172.30.30.0/24}]}
+  app-net:
+    internal: true
+    ipam: {config: [{subnet: 172.30.10.0/24}]}
+  monitor-net:
+    ipam: {config: [{subnet: 172.30.20.0/24}]}
+
+volumes:
+  pgdata:
+  redisdata:
+  static:

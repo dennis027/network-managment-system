@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest==8.3.5
+pytest-django==4.11.1
+snmpsim==1.2.2
+pysmi==2.0.0

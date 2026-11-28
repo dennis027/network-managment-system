@@ -1,0 +1,96 @@
+# Deployment
+
+## Quick start (single host)
+
+```bash
+cp .env.example .env
+# fill every "change-me" (generation commands are in the file), then:
+chmod 600 .env
+docker compose up -d --build
+docker compose ps                    # all services healthy within ~1 minute
+docker compose exec backend python manage.py createsuperuser   # optional: Django admin at /admin/
+```
+
+The API listens on `http://127.0.0.1:8090` (`NMS_BIND_ADDRESS` / `NMS_HTTP_PORT`). `/` redirects to the API docs
+until the Phase 3 dashboard ships.
+
+First steps through the API:
+1. `POST /api/auth/register/` creates you and your organisation.
+2. `POST /api/authorised-networks/` with `{cidr, attestation: true}` for every range you administer.
+3. Create credential profiles, then devices (or run a discovery job and adopt hosts).
+4. Watch `/api/dashboard/summary/` or the WebSocket feed.
+
+## Lab mode (no hardware)
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.lab.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.lab.yml exec backend \
+  python manage.py lab_setup --email <your-owner-email>
+```
+
+This adds two **simulators** on an internal `lab-net` (172.31.250.0/24): an snmpsim agent serving a MikroTik-style
+MIB, and a RouterOS API protocol simulator. `lab_setup` authorises that subnet and registers both as devices
+tagged `simulated`. They speak the real protocols, so everything downstream (rates, events, dashboard, WS) is
+real platform behaviour on simulated input. Never deploy the lab override in production.
+
+## Services
+
+| Service | Role | Networks | Scale |
+|---|---|---|---|
+| `nginx` | reverse proxy, rate limits, static, WS upgrade | edge, app-net | 1 |
+| `backend` | Daphne ASGI: REST + WebSocket; runs migrations | app-net | n (stateless) |
+| `worker-poller` | queues `icmp, snmp, routeros` | app-net, monitor-net | n; `POLLER_CONCURRENCY` per container |
+| `worker-default` | queues `default, discovery, maintenance` | app-net, monitor-net | 1–2 |
+| `beat` | scheduler (dispatch every 10 s, heartbeats, rollups, retention) | app-net | **exactly 1** |
+| `postgres` | PostgreSQL 16 | app-net | 1 |
+| `redis` | broker, channel layer, locks (AOF persistence) | app-net | 1 |
+| `db-backup` | `pg_dump` every `BACKUP_INTERVAL_SECONDS`, keeps `BACKUP_RETENTION_DAYS` | app-net | 1 |
+
+Scale pollers horizontally: `docker compose up -d --scale worker-poller=3`.
+
+### Sizing guide
+
+| Devices | Pollers | Postgres |
+|---|---|---|
+| ≤ 300 | 1 × concurrency 16 | 2 vCPU / 4 GB |
+| ≤ 1 500 | 2 × 32 | 4 vCPU / 8 GB, SSD |
+| > 1 500 | 3+ × 32 | partition `metric_sample` or move to TimescaleDB (see database.md) |
+
+## Network reachability
+
+Pollers reach devices through `monitor-net` via the Docker host's routing/NAT. So devices see the **Docker host's
+IP** as the source. Allow that IP in router ACLs (`/ip service set api-ssl address=`, `/snmp community … addresses=`).
+To poll devices that are reachable only over a VPN, run the VPN on the host (or in a dedicated sidecar) and route
+the managed prefixes through it. No container needs host networking.
+
+## TLS
+
+Put your certificate on nginx (add a `listen 8443 ssl` server, or terminate at an upstream LB that forwards
+`X-Forwarded-Proto: https`), then set `SECURE_COOKIES=true`, `SECURE_HSTS_SECONDS=31536000` and `PUBLIC_BASE_URL=https://…`.
+
+## Backups and restore
+
+Backups appear in `./backups/*.dump` (mode 600). Restore:
+
+```bash
+docker compose stop backend worker-poller worker-default beat
+docker compose exec -T postgres pg_restore --clean --if-exists --no-owner \
+  -U "$POSTGRES_USER" -d "$POSTGRES_DB" < backups/den_nms_<timestamp>.dump
+docker compose start backend worker-poller worker-default beat
+```
+
+The restored credentials are decryptable only with the same `FIELD_ENCRYPTION_KEYS`. Redis holds no durable
+state worth backing up: in-flight polls are simply rescheduled.
+
+## Upgrades
+
+```bash
+git pull && docker compose up -d --build     # backend applies migrations on start
+```
+
+## Logs and health
+
+- `docker compose logs -f worker-poller`: JSON-file logs, rotated at 5 × 20 MB per container.
+- `GET /api/health/` (public) for load balancers; `GET /api/health/workers/` (authenticated) for queue heartbeats.
+- Every container has a Docker health check, except `beat` and the lab simulators, whose liveness shows up in the
+  worker heartbeats.

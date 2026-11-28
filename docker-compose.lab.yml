@@ -1,0 +1,57 @@
+# LAB ONLY: simulated devices for development and demos. Never deploy to production.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.lab.yml up -d --build
+#   docker compose -f docker-compose.yml -f docker-compose.lab.yml exec backend \
+#       python manage.py lab_setup --email <owner-email>
+#
+# lab-snmp     172.31.250.10  snmpsim agent, UDP 1161, community "mikrotik-lab" (+ SNMPv3 user nmslab)
+# lab-routeros 172.31.250.11  RouterOS API protocol simulator, TCP 8728, user "nms"
+# Both speak the real protocols; the platform polls them exactly like hardware. They are tagged
+# "simulated" by lab_setup so nobody mistakes them for real routers.
+
+services:
+  lab-snmp:
+    build: {context: ./backend, target: dev}
+    image: den-nms-backend:dev
+    restart: unless-stopped
+    command: ["snmpsim-command-responder", "--data-dir=/lab/data", "--agent-udpv4-endpoint=0.0.0.0:1161",
+              "--cache-dir=/tmp/snmpsim", "--v3-user=nmslab", "--v3-auth-key=labauthpass1", "--v3-auth-proto=SHA256",
+              "--v3-priv-key=labprivpass1", "--v3-priv-proto=AES"]
+    volumes: ["./lab/snmpsim/data:/lab/data:ro"]
+    healthcheck: {disable: true}
+    networks: {lab-net: {ipv4_address: 172.31.250.10}}
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    read_only: true
+    tmpfs: ["/tmp"]
+
+  lab-routeros:
+    image: den-nms-backend:dev
+    restart: unless-stopped
+    entrypoint: []
+    command: ["python", "-m", "devtools.fake_routeros", "--port", "8728", "--identity", "lab-ccr-api"]
+    environment:
+      FAKE_ROS_USER: nms
+      FAKE_ROS_PASSWORD: ${LAB_ROUTEROS_PASSWORD:?set in .env}
+    networks: {lab-net: {ipv4_address: 172.31.250.11}}
+    healthcheck: {disable: true}
+    depends_on: [lab-snmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    read_only: true
+    tmpfs: ["/tmp"]
+
+  backend:
+    environment:
+      LAB_ROUTEROS_PASSWORD: ${LAB_ROUTEROS_PASSWORD}
+
+  worker-poller:
+    networks: [app-net, monitor-net, lab-net]
+
+  worker-default:
+    networks: [app-net, monitor-net, lab-net]
+
+networks:
+  lab-net:
+    internal: true
+    ipam: {config: [{subnet: 172.31.250.0/24}]}
