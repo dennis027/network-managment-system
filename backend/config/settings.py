@@ -58,6 +58,7 @@ INSTALLED_APPS = [
     "django_filters",
     "drf_spectacular",
     "channels",
+    "corsheaders",
     "apps.core",
     "apps.accounts",
     "apps.organizations",
@@ -77,6 +78,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -103,6 +105,17 @@ TEMPLATES = [
         },
     }
 ]
+
+# --- Cross-origin SPA (e.g. GitHub Pages) -------------------------------------------------------
+# Only needed when the dashboard is served from another origin than the API. Auth is a Bearer token,
+# never cookies, so credentials stay off. The same origins may open the live WebSocket.
+CORS_ALLOWED_ORIGINS = [o.rstrip("/") for o in env_list("CORS_ALLOWED_ORIGINS")]
+CORS_URLS_REGEX = r"^/api/.*$"
+CORS_ALLOW_CREDENTIALS = False
+CORS_EXPOSE_HEADERS = ["Content-Disposition"]
+from corsheaders.defaults import default_headers as _cors_default_headers  # noqa: E402
+
+CORS_ALLOW_HEADERS = (*_cors_default_headers, "x-organization-id")
 
 # --- Database -----------------------------------------------------------------------------------
 if env("DATABASE_URL"):

@@ -1,0 +1,66 @@
+# Builds the Angular dashboard and publishes it to GitHub Pages.
+# The API stays on Render: set the repository variable NMS_API_BASE (Settings -> Secrets and variables
+# -> Actions -> Variables) to the backend's public URL, e.g. https://den-nms-web.onrender.com, and add
+# the Pages origin (https://<user>.github.io) to CORS_ALLOWED_ORIGINS on Render.
+name: Deploy dashboard to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["frontend/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NMS_API_BASE: ${{ vars.NMS_API_BASE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Check API URL
+        run: |
+          case "$NMS_API_BASE" in
+            https://*) echo "API: $NMS_API_BASE" ;;
+            *) echo "::error::Set the repository variable NMS_API_BASE to the backend's https URL"; exit 1 ;;
+          esac
+      - run: npm ci --no-audit --no-fund
+      - name: Build
+        run: NG_CLI_ANALYTICS=false npx ng build --configuration production --base-href "/${{ github.event.repository.name }}/"
+      - name: Point the SPA at the API; add the deep-link fallback
+        working-directory: frontend/dist/nms/browser
+        run: |
+          sed -i "s|<meta name=\"nms-api-base\" content=\"\">|<meta name=\"nms-api-base\" content=\"${NMS_API_BASE%/}\">|" index.html
+          grep -q "content=\"${NMS_API_BASE%/}\"" index.html
+          cp index.html 404.html
+          touch .nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend/dist/nms/browser
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

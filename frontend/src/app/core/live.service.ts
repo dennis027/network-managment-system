@@ -1,5 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { Subject } from 'rxjs';
+import { wsOrigin } from './api-base';
 import { ApiService } from './api.service';
 import { AuthService } from './auth.service';
 
@@ -25,8 +26,7 @@ export class LiveService {
     this.org = org;
     this.api.post<{ path: string }>('realtime/ticket/').subscribe({
       next: ({ path }) => {
-        const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-        const ws = new WebSocket(`${proto}://${location.host}${path}`);
+        const ws = new WebSocket(`${wsOrigin()}${path}`);
         this.ws = ws;
         ws.onopen = () => { this.connected.set(true); this.retry = 0; };
         ws.onmessage = (m) => { try { this.messages.next(JSON.parse(m.data)); } catch { /* ignore */ } };
