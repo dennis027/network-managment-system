@@ -87,3 +87,4 @@ scripts/             backup loop
 Payment-provider integration (plans are changed by platform staff, or by a billing webhook calling the same endpoint),
 and any configuration-*changing* features. Everything here is read-only towards devices, by design.
 # network-managment-system
+# network-managment-system
