@@ -34,6 +34,16 @@ TESTING = env_bool("DJANGO_TESTING", False) or "pytest" in sys.modules
 SECRET_KEY = env("DJANGO_SECRET_KEY", "insecure-dev-only-key" if (DEBUG or TESTING) else None, required=True)
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
+# The public URL users reach the dashboard on is always an allowed host / trusted origin, so hosted
+# deployments (Render) only need PUBLIC_BASE_URL.
+if os.environ.get("PUBLIC_BASE_URL"):
+    from urllib.parse import urlsplit as _urlsplit
+
+    _public = os.environ["PUBLIC_BASE_URL"].rstrip("/")
+    if _urlsplit(_public).hostname and _urlsplit(_public).hostname not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(_urlsplit(_public).hostname)
+    if _public not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(_public)
 
 INSTALLED_APPS = [
     "daphne",
@@ -95,7 +105,29 @@ TEMPLATES = [
 ]
 
 # --- Database -----------------------------------------------------------------------------------
-if env("POSTGRES_HOST"):
+if env("DATABASE_URL"):
+    # Hosted Postgres (e.g. Neon on Render). Query parameters such as sslmode / channel_binding are
+    # passed straight through to libpq.
+    from urllib.parse import parse_qsl, unquote, urlsplit
+
+    _db = urlsplit(env("DATABASE_URL"))
+    _pooled = env_bool("POSTGRES_POOLED", "-pooler." in (_db.hostname or ""))
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "HOST": _db.hostname,
+            "PORT": str(_db.port or 5432),
+            "NAME": unquote(_db.path.lstrip("/")),
+            "USER": unquote(_db.username or ""),
+            "PASSWORD": unquote(_db.password or ""),
+            "OPTIONS": dict(parse_qsl(_db.query)),
+            "CONN_MAX_AGE": env_int("POSTGRES_CONN_MAX_AGE", 60),
+            "CONN_HEALTH_CHECKS": True,
+            # PgBouncer in transaction mode cannot hold named cursors across transactions.
+            "DISABLE_SERVER_SIDE_CURSORS": _pooled,
+        }
+    }
+elif env("POSTGRES_HOST"):
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",

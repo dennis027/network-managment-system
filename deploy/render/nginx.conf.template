@@ -1,0 +1,72 @@
+# Render variant of deploy/nginx/nginx.conf (server block only; lives in conf.d).
+# Render's edge terminates TLS and appends the client address to X-Forwarded-For. This container is
+# only reachable through that edge, so the last X-Forwarded-For hop is the real client.
+set_real_ip_from 0.0.0.0/0;
+real_ip_header X-Forwarded-For;
+real_ip_recursive off;
+
+limit_req_zone $binary_remote_addr zone=auth:10m rate=10r/m;
+limit_req_zone $binary_remote_addr zone=api:10m rate=20r/s;
+
+map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+map $http_x_forwarded_proto $forwarded_proto { default $http_x_forwarded_proto; '' $scheme; }
+
+upstream backend { server ${BACKEND_HOSTPORT}; keepalive 16; }
+
+server {
+    listen ${PORT};
+    server_name _;
+    server_tokens off;
+    client_max_body_size 2m;
+    gzip on;
+    gzip_types application/json text/css application/javascript;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy no-referrer always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $forwarded_proto;
+    proxy_http_version 1.1;
+
+    # Render health check: nginx itself, independent of Host headers and the backend.
+    location = /healthz { access_log off; default_type text/plain; return 200 "ok\n"; }
+
+    location /api/auth/ {
+        limit_req zone=auth burst=10 nodelay;
+        proxy_pass http://backend;
+    }
+    location /api/ {
+        limit_req zone=api burst=40 nodelay;
+        proxy_pass http://backend;
+    }
+    location /ws/ {
+        proxy_pass http://backend;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 3600s;
+    }
+    location /admin/ { proxy_pass http://backend; }
+    location ^~ /static/ {
+        alias /srv/static/;
+        expires 7d;
+    }
+    root /usr/share/nginx/html;
+    location ~* \.(?:js|css|woff2?|svg|png|ico)$ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        add_header X-Content-Type-Options nosniff always;
+        try_files $uri =404;
+    }
+    location / {
+        add_header Cache-Control "no-store";
+        add_header X-Content-Type-Options nosniff always;
+        add_header X-Frame-Options DENY always;
+        add_header Referrer-Policy no-referrer always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+        try_files $uri /index.html;
+    }
+}

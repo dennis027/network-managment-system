@@ -56,6 +56,35 @@ Scale pollers horizontally: `docker compose up -d --scale worker-poller=3`.
 | ≤ 1 500 | 2 × 32 | 4 vCPU / 8 GB, SSD |
 | > 1 500 | 3+ × 32 | partition `metric_sample` or move to TimescaleDB (see database.md) |
 
+## Render + Neon (hosted)
+
+`render.yaml` is a Render Blueprint that runs the stack against an external Postgres such as Neon:
+
+| Service | Render type | Role |
+|---|---|---|
+| `den-nms-web` | web (public) | nginx + SPA + Django static files; proxies `/api` `/ws` `/admin` |
+| `den-nms-backend` | private service | Daphne; `migrate` runs as the pre-deploy command |
+| `den-nms-worker` | background worker | Celery, all queues, with embedded beat (`-B`) |
+| `den-nms-redis` | Key Value | broker, channel layer, cache |
+
+1. Push the repository to GitHub/GitLab, then in Render: **New → Blueprint** and pick the repo.
+2. Fill the prompted values in the `den-nms-shared` env group:
+   - `DATABASE_URL`: the Neon connection string (`postgresql://…-pooler…/neondb?sslmode=require&channel_binding=require`).
+     `-pooler` hosts are detected and server-side cursors are disabled (`POSTGRES_POOLED` overrides).
+   - `FIELD_ENCRYPTION_KEYS`: a Fernet key (command in `.env.example`). Keep a copy; losing it makes
+     stored device credentials unreadable.
+   - `PUBLIC_BASE_URL`: the web service URL, e.g. `https://den-nms-web.onrender.com`. It is added to
+     `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS`. If Render gives the service a different subdomain,
+     correct this value and redeploy.
+3. After the first deploy, open a Shell on `den-nms-backend` and run `python manage.py createsuperuser`.
+
+Limitations on Render:
+- Devices must be reachable from the public internet (SNMP/RouterOS API/SSH to public IPs, ideally
+  firewalled to Render's outbound IPs). RFC1918/CGNAT ranges are in `MONITORING_DENY_CIDRS`.
+- ICMP depends on the platform allowing unprivileged ping sockets; if ICMP checks fail, use SNMP/TCP checks.
+- No flow collector: Render cannot receive inbound UDP.
+- Beat polls every 10 s, so the Neon compute never suspends. Budget compute hours accordingly.
+
 ## Network reachability
 
 Pollers reach devices through `monitor-net` via the Docker host's routing/NAT. So devices see the **Docker host's

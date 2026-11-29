@@ -32,3 +32,6 @@ USER root
 COPY requirements-dev.txt .
 RUN pip install -r requirements-dev.txt
 USER app
+
+# Default (last) stage = the production image, for platforms that build without a --target (Render).
+FROM base AS runtime

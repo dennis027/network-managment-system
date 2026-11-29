@@ -60,6 +60,7 @@ interface SimResult { ok: boolean; summary: string; forward: any; reply: any | n
           <nms-icon name="activity" [size]="13" />{{ cableMode() ? 'Cabling… (Esc)' : 'Connect cable' }}</button>
         @if (cableMode()) { <p class="mt-2 text-xs text-slate-400">{{ cableFrom() ? 'Now click the second device.' : 'Click the first device.' }}</p> }
         <button class="btn-ghost btn-sm mt-2 w-full" (click)="clearPath()">Clear highlight</button>
+        <label class="mt-3 flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" [ngModel]="showPorts()" (ngModelChange)="showPorts.set($event); render()" /> Port labels</label>
         <p class="mt-4 text-[11px] leading-relaxed text-slate-500">Drag devices to arrange. Click a device or cable to edit it. Del removes the selection.
           Not modelled: NAT, OSPF/BGP, STP, DHCP.</p>
       </div>
@@ -153,7 +154,7 @@ interface SimResult { ok: boolean; summary: string; forward: any; reply: any | n
                     <tr class="border-b border-ink-800">
                       <td class="py-1 pr-1"><input class="input !px-1.5 !py-0.5 mono !w-20" [(ngModel)]="i.name" (ngModelChange)="touch()" /></td>
                       @if (isBridge(n)) {
-                        <td class="pr-1"><select class="input !px-1 !py-0.5" [(ngModel)]="i.mode" (ngModelChange)="touch()"><option value="access">access</option><option value="trunk">trunk</option></select></td>
+                        <td class="pr-1"><select class="input !w-[84px] !px-1.5 !py-0.5" [(ngModel)]="i.mode" (ngModelChange)="touch()"><option value="access">access</option><option value="trunk">trunk</option></select></td>
                         @if (i.mode === 'trunk') {
                           <td class="pr-1"><input class="input !px-1.5 !py-0.5" [ngModel]="vlanList(i)" (ngModelChange)="setVlans(i, $event)" placeholder="all" title="Allowed VLANs" /></td>
                         } @else {
@@ -316,6 +317,7 @@ export class DesignerPage implements AfterViewInit, OnDestroy {
   t = { src: '', dst: '', proto: 'icmp', port: null as number | null };
   private theme = inject(ThemeService);
   mode = signal<'single' | 'live'>('single');
+  showPorts = signal(true);
   flows = signal<Flow[]>([]);
   running = signal(false);
   interval = 2000;
@@ -379,8 +381,9 @@ export class DesignerPage implements AfterViewInit, OnDestroy {
     const text = cssRgb('--slate-300'), halo = cssRgb('--ink-900'), wire = cssRgb('--ink-600'), muted = cssRgb('--slate-400');
     return [
       { selector: 'node', style: { 'background-opacity': 0, 'background-image': 'data(icon)', 'background-fit': 'contain', shape: 'round-rectangle',
-        width: 46, height: 46, label: 'data(label)', color: text, 'font-family': 'Outfit, sans-serif', 'font-size': 12, 'font-weight': 500,
-        'text-valign': 'bottom', 'text-margin-y': 6, 'text-outline-color': halo, 'text-outline-width': 3 } },
+        width: 46, height: 46, label: 'data(label)', color: text, 'font-family': 'Outfit, sans-serif', 'font-size': 13, 'font-weight': 600,
+        'text-valign': 'bottom', 'text-margin-y': 7, 'text-background-color': halo, 'text-background-opacity': 0.92,
+        'text-background-padding': 3, 'text-background-shape': 'roundrectangle' } },
       { selector: 'node:selected', style: { 'overlay-color': '#465fff', 'overlay-opacity': 0.18, 'overlay-padding': 7 } },
       { selector: 'node.cable-from', style: { 'overlay-color': '#f79009', 'overlay-opacity': 0.3, 'overlay-padding': 7 } },
       { selector: 'node.path', style: { 'overlay-color': '#12b76a', 'overlay-opacity': 0.25, 'overlay-padding': 8 } },
@@ -388,8 +391,13 @@ export class DesignerPage implements AfterViewInit, OnDestroy {
       { selector: 'node.packet', style: { 'background-image': 'none', 'background-opacity': 1, 'background-color': 'data(color)', shape: 'round-rectangle',
         width: 16, height: 11, 'border-width': 2, 'border-color': halo, label: '', 'z-index': 999, events: 'no', 'overlay-opacity': 0 } },
       { selector: 'node.packet-dead', style: { 'background-color': '#f04438', width: 20, height: 20, shape: 'ellipse' } },
-      { selector: 'edge', style: { width: 2.5, 'line-color': wire, 'curve-style': 'bezier', label: 'data(label)', 'font-size': 9, color: muted,
-        'font-family': 'Outfit, sans-serif', 'text-rotation': 'autorotate', 'text-outline-color': halo, 'text-outline-width': 3 } },
+      // Port names sit at each end of the cable, next to the device that owns the port, upright on a pill.
+      { selector: 'edge', style: { width: 2.5, 'line-color': wire, 'curve-style': 'bezier',
+        'source-label': 'data(sl)', 'target-label': 'data(tl)', 'source-text-offset': 46, 'target-text-offset': 46,
+        'font-family': 'ui-monospace, SFMono-Regular, Menlo, monospace', 'font-size': 10, 'font-weight': 600, color: muted,
+        'text-background-color': halo, 'text-background-opacity': 1, 'text-background-padding': 3, 'text-background-shape': 'roundrectangle',
+        'text-border-color': wire, 'text-border-width': 1, 'text-border-opacity': 1 } },
+      { selector: 'edge.no-ports', style: { 'source-label': '', 'target-label': '' } },
       { selector: 'edge[!up]', style: { 'line-color': '#f04438', 'line-style': 'dashed' } },
       { selector: 'edge:selected', style: { 'line-color': '#465fff', width: 4 } },
       { selector: 'edge.path', style: { 'line-color': '#12b76a', width: 5 } },
@@ -412,13 +420,13 @@ export class DesignerPage implements AfterViewInit, OnDestroy {
     });
   }
 
-  private render(fit = false) {
+  render(fit = false) {
     if (!this.cy) return;
     const sel = this.selId();
     this.cy.elements().remove();
     this.cy.add([
       ...this.design.nodes.map((n) => ({ group: 'nodes' as const, data: { id: n.id, label: n.name, icon: icon(n.type) }, position: { x: n.x, y: n.y } })),
-      ...this.design.links.map((l) => ({ group: 'edges' as const, data: { id: l.id, source: l.a.node, target: l.b.node, up: l.up !== false, label: `${l.a.iface} – ${l.b.iface}` } })),
+      ...this.design.links.map((l) => ({ group: 'edges' as const, data: { id: l.id, source: l.a.node, target: l.b.node, up: l.up !== false, sl: l.a.iface, tl: l.b.iface }, classes: this.showPorts() ? '' : 'no-ports' })),
     ]);
     this.cy.nodes().forEach((n) => { n.grabify(); if (!this.canEdit()) n.ungrabify(); });
     if (sel) this.cy.getElementById(sel).select();

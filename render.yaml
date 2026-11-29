@@ -1,0 +1,93 @@
+# Render Blueprint for DEN NMS, using an external Neon Postgres database.
+#
+#   den-nms-web      public web service: nginx + Angular SPA, proxies /api /ws /admin to the backend
+#   den-nms-backend  private service: Django/Daphne (API + WebSockets); runs migrations on each deploy
+#   den-nms-worker   background worker: Celery (all queues) + beat
+#   den-nms-redis    Key Value: Celery broker, channel layer, cache
+#
+# On first sync Render asks for the `sync: false` values (see docs/deployment.md, "Render + Neon").
+# The flow collector is not deployed: Render has no inbound UDP.
+
+envVarGroups:
+  - name: den-nms-shared
+    envVars:
+      - key: DATABASE_URL          # Neon connection string (pooled host is fine)
+        sync: false
+      - key: FIELD_ENCRYPTION_KEYS # Fernet key; must never change once credentials are stored
+        sync: false
+      - key: PUBLIC_BASE_URL       # e.g. https://den-nms-web.onrender.com (your web service URL)
+        sync: false
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: JWT_SIGNING_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "false"
+      - key: SECURE_COOKIES
+        value: "true"
+      - key: SECURE_HSTS_SECONDS
+        value: "0"
+      # Render's private network and other RFC1918/CGNAT space: tenants may never poll or scan it.
+      - key: MONITORING_DENY_CIDRS
+        value: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10
+      - key: ALLOW_SELF_REGISTRATION
+        value: "true"
+      - key: DEFAULT_PLAN
+        value: free
+      - key: EMAIL_BACKEND
+        value: django.core.mail.backends.console.EmailBackend
+      - key: LOG_LEVEL
+        value: INFO
+
+services:
+  - type: keyvalue
+    name: den-nms-redis
+    plan: free
+    region: ohio            # same region as the Neon database (aws us-east-2)
+    maxmemoryPolicy: noeviction
+    ipAllowList: []         # private network only
+
+  - type: pserv
+    name: den-nms-backend
+    runtime: docker
+    plan: starter
+    region: ohio
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    preDeployCommand: python manage.py migrate --noinput
+    envVars:
+      - fromGroup: den-nms-shared
+      - key: PORT
+        value: "8000"
+      - key: REDIS_URL
+        fromService: {type: keyvalue, name: den-nms-redis, property: connectionString}
+
+  - type: worker
+    name: den-nms-worker
+    runtime: docker
+    plan: starter
+    region: ohio
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    dockerCommand: >-
+      celery -A config worker -B -s /tmp/celerybeat-schedule
+      -Q icmp,snmp,routeros,configs,checks,default,discovery,maintenance,notify
+      -n worker@%h -c 8 --max-tasks-per-child 500 -l INFO
+    envVars:
+      - fromGroup: den-nms-shared
+      - key: REDIS_URL
+        fromService: {type: keyvalue, name: den-nms-redis, property: connectionString}
+
+  - type: web
+    name: den-nms-web
+    runtime: docker
+    plan: starter
+    region: ohio
+    dockerfilePath: ./deploy/render/web.Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: BACKEND_HOSTPORT
+        fromService: {type: pserv, name: den-nms-backend, property: hostport}

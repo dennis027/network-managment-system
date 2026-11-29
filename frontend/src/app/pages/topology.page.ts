@@ -115,7 +115,7 @@ export class TopologyPage implements AfterViewInit, OnDestroy {
       this.stats.set({ nodes: g.nodes.length, edges: g.edges.length, isolated: g.nodes.filter((n: any) => !linked.has(n.id)).length });
       const elements: cytoscape.ElementDefinition[] = [
         ...g.nodes.map((n: any) => ({ data: { ...n, label: n.name }, position: g.positions[n.id] })),
-        ...g.edges.map((e: any) => ({ data: { ...e, label: [e.a_interface, e.b_interface].filter(Boolean).join(' ↔ ') } })),
+        ...g.edges.map((e: any) => ({ data: { ...e, sl: e.a_interface || '', tl: e.b_interface || '' } })),
       ];
       const hasPositions = Object.keys(g.positions ?? {}).length > 0;
       const text = cssRgb('--slate-300'), halo = cssRgb('--ink-900'), wire = cssRgb('--ink-600');
@@ -131,10 +131,13 @@ export class TopologyPage implements AfterViewInit, OnDestroy {
           { selector: 'node', style: {
             'background-color': (n: any) => COLORS[n.data('status')] ?? COLORS['unknown'], shape: (n: any) => SHAPES[n.data('device_type')] ?? 'ellipse',
             label: 'data(label)', color: text, 'font-family': 'Outfit, sans-serif', 'font-size': 12, 'text-valign': 'bottom', 'text-margin-y': 6, width: 30, height: 30,
-            'border-width': 3, 'border-color': halo, 'text-outline-color': halo, 'text-outline-width': 3 } as any },
+            'border-width': 3, 'border-color': halo, 'font-weight': 600, 'text-background-color': halo, 'text-background-opacity': 0.92, 'text-background-padding': 3, 'text-background-shape': 'roundrectangle' } as any },
           { selector: 'node[?root_cause]', style: { 'border-width': 5, 'border-color': '#f04438', width: 38, height: 38 } as any },
           { selector: 'node[impacted_by]', style: { opacity: 0.55 } as any },
-          { selector: 'edge', style: { width: 2, 'line-color': wire, 'curve-style': 'bezier', label: 'data(label)', 'font-size': 9, color: cssRgb('--slate-400'), 'text-outline-color': halo, 'text-outline-width': 2, 'text-rotation': 'autorotate' } as any },
+          { selector: 'edge', style: { width: 2.5, 'line-color': wire, 'curve-style': 'bezier', 'source-label': 'data(sl)', 'target-label': 'data(tl)',
+            'source-text-offset': 44, 'target-text-offset': 44, 'font-family': 'ui-monospace, SFMono-Regular, Menlo, monospace', 'font-size': 10, 'font-weight': 600,
+            color: cssRgb('--slate-400'), 'text-background-color': halo, 'text-background-opacity': 1, 'text-background-padding': 3,
+            'text-background-shape': 'roundrectangle', 'text-border-color': wire, 'text-border-width': 1, 'text-border-opacity': 1 } as any },
           { selector: 'edge[status = "down"]', style: { 'line-color': '#f04438', 'line-style': 'dashed' } as any },
           { selector: 'edge[kind = "wireless"]', style: { 'line-style': 'dotted' } as any },
           { selector: ':selected', style: { 'overlay-color': '#465fff', 'overlay-opacity': 0.15 } as any },
