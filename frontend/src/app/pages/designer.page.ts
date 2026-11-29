@@ -1,13 +1,16 @@
-import { AfterViewInit, Component, ElementRef, HostListener, OnDestroy, computed, inject, signal, viewChild } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, HostListener, OnDestroy, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import cytoscape from 'cytoscape';
 import { ApiService, errorText } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
+import { ThemeService } from '../core/theme.service';
+import { PALETTE, cssRgb } from '../shared/chart';
 import { IconComponent } from '../shared/icon';
 import { ToastService } from '../shared/toast';
 import { EmptyComponent, ModalComponent } from '../shared/ui';
 import { BRIDGES, CATALOG, DLink, DNode, Design, DevType, FORWARDERS, HOSTS, Iface, cablePorts, icon, newNode, usedPorts } from './designer-model';
 
+interface Flow { id: string; src: string; dst: string; dstLabel: string; proto: string; port: number | null; color: string; sent: number; ok: number; }
 interface SimResult { ok: boolean; summary: string; forward: any; reply: any | null; src: any; dst: any; }
 
 @Component({
@@ -72,8 +75,11 @@ interface SimResult { ok: boolean; summary: string; forward: any; reply: any | n
 
       <!-- side panel -->
       <div class="flex flex-col gap-3">
-        <div class="card !p-3">
-          <div class="mb-2 text-sm font-semibold text-slate-200">Test traffic</div>
+        <div class="card !p-4">
+          <div class="segmented mb-3 w-full">
+            <button class="tab flex-1" [class.tab-active]="mode() === 'single'" (click)="mode.set('single')">Single test</button>
+            <button class="tab flex-1" [class.tab-active]="mode() === 'live'" (click)="mode.set('live')">Live traffic @if (running()) {<span class="ml-1 inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-500"></span>}</button>
+          </div>
           <div class="grid grid-cols-2 gap-2">
             <select class="input" [(ngModel)]="t.src" aria-label="Source"><option value="">From…</option>@for (n of ipNodes(); track n.id) { <option [value]="n.id">{{ n.name }}</option> }</select>
             <input class="input" [(ngModel)]="t.dst" list="dst-list" placeholder="To device or IP" aria-label="Destination" />
@@ -81,20 +87,50 @@ interface SimResult { ok: boolean; summary: string; forward: any; reply: any | n
             <select class="input" [(ngModel)]="t.proto" aria-label="Protocol"><option value="icmp">Ping (ICMP)</option><option value="tcp">TCP</option><option value="udp">UDP</option></select>
             <input class="input" type="number" [(ngModel)]="t.port" placeholder="Port" [disabled]="t.proto === 'icmp'" aria-label="Port" />
           </div>
-          <button class="btn-primary mt-2 w-full" (click)="runSim()" [disabled]="!t.src || !t.dst"><nms-icon name="play" [size]="13" />Simulate</button>
-          @if (sim(); as s) {
-            <div class="mt-3 max-h-64 overflow-y-auto text-xs">
-              @for (leg of [['Request', s.forward], ['Reply', s.reply]]; track leg[0]) {
-                @if (leg[1]) {
-                  <div class="mb-1 mt-2 font-semibold uppercase text-slate-400">{{ leg[0] }} {{ $any(leg[1]).ok ? '✓' : '✗' }}</div>
-                  <ol class="space-y-1 border-l border-ink-700 pl-3">
-                    @for (st of $any(leg[1]).steps; track $index) {
-                      <li [class]="st.action === 'drop' || (st.action === 'filter' && st.detail.startsWith('blocked')) ? 'text-rose-300' : st.action === 'deliver' ? 'text-emerald-300' : 'text-slate-300'">
-                        <span class="mr-1 rounded bg-ink-800 px-1 text-[10px] uppercase text-slate-400">{{ st.action }}</span>{{ st.detail }}</li>
-                    }
-                  </ol>
+          @if (mode() === 'single') {
+            <button class="btn-primary mt-3 w-full" (click)="runSim()" [disabled]="!t.src || !t.dst"><nms-icon name="play" [size]="14" />Send one packet</button>
+            @if (sim(); as s) {
+              <div class="mt-3 max-h-64 overflow-y-auto text-xs">
+                @for (leg of [['Request', s.forward], ['Reply', s.reply]]; track leg[0]) {
+                  @if (leg[1]) {
+                    <div class="mb-1 mt-2 font-semibold text-slate-400">{{ leg[0] }} {{ $any(leg[1]).ok ? '✓' : '✗' }}</div>
+                    <ol class="space-y-1 border-l-2 border-ink-700 pl-3">
+                      @for (st of $any(leg[1]).steps; track $index) {
+                        <li [class]="st.action === 'drop' || (st.action === 'filter' && st.detail.startsWith('blocked')) ? 'text-rose-300' : st.action === 'deliver' ? 'text-emerald-300' : 'text-slate-300'">
+                          <span class="mr-1 rounded bg-ink-800 px-1.5 py-px text-[10px] font-medium uppercase text-slate-400">{{ st.action }}</span>{{ st.detail }}</li>
+                      }
+                    </ol>
+                  }
                 }
-              }
+              </div>
+            }
+          } @else {
+            <button class="btn-ghost mt-3 w-full" (click)="addFlow()" [disabled]="!t.src || !t.dst"><nms-icon name="plus" [size]="14" />Add this as a traffic flow</button>
+            <div class="mt-3 space-y-1.5">
+              @for (f of flows(); track f.id) {
+                <div class="flex items-center gap-2 rounded-lg border border-ink-700 px-2.5 py-1.5 text-xs">
+                  <span class="h-2.5 w-2.5 shrink-0 rounded-full" [style.background]="f.color"></span>
+                  <span class="min-w-0 flex-1 truncate text-slate-200">{{ nodeName(f.src) }} → {{ f.dstLabel }} <span class="uppercase text-slate-400">{{ f.proto }}{{ f.port ? ' :' + f.port : '' }}</span></span>
+                  <span class="tabular-nums" [class]="f.sent && f.ok === f.sent ? 'text-emerald-300' : f.sent ? 'text-rose-300' : 'text-slate-400'">{{ f.ok }}/{{ f.sent }}</span>
+                  <button class="text-slate-400 hover:text-rose-300" (click)="removeFlow(f.id)" aria-label="Remove flow">✕</button>
+                </div>
+              } @empty { <p class="text-xs text-slate-400">No flows yet — the test above will run on its own. Add several flows to watch a busy network.</p> }
+            </div>
+            <div class="mt-3 flex gap-2">
+              <select class="input !w-28" [(ngModel)]="interval" aria-label="Interval"><option [ngValue]="1000">every 1 s</option><option [ngValue]="2000">every 2 s</option><option [ngValue]="5000">every 5 s</option></select>
+              @if (!running()) { <button class="btn-primary flex-1" (click)="startLive()" [disabled]="!flows().length && (!t.src || !t.dst)"><nms-icon name="play" [size]="14" />Start traffic</button> }
+              @else { <button class="btn-danger flex-1" (click)="stopLive()">Stop</button> }
+            </div>
+            @if (totals().sent) {
+              <div class="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
+                <div class="rounded-lg bg-ink-850 py-1.5"><div class="text-base font-semibold text-slate-100">{{ totals().sent }}</div>sent</div>
+                <div class="rounded-lg bg-ink-850 py-1.5"><div class="text-base font-semibold text-emerald-300">{{ totals().ok }}</div>replies</div>
+                <div class="rounded-lg bg-ink-850 py-1.5"><div class="text-base font-semibold" [class]="totals().loss ? 'text-rose-300' : 'text-slate-100'">{{ totals().loss }}%</div>loss</div>
+              </div>
+            }
+            <div class="mt-3 h-44 overflow-y-auto rounded-lg bg-ink-850 p-2 font-mono text-[11px] leading-5">
+              @for (l of log(); track $index) { <div [class]="l.ok ? 'text-slate-300' : 'text-rose-300'"><span class="text-slate-500">{{ l.time }}</span> {{ l.text }}</div> }
+              @empty { <div class="text-slate-500">Press Start — then try cutting a cable or changing a rule while it runs.</div> }
             </div>
           }
         </div>
@@ -278,17 +314,35 @@ export class DesignerPage implements AfterViewInit, OnDestroy {
   matrix = signal<any | null>(null);
   issues = signal<any[] | null>(null);
   t = { src: '', dst: '', proto: 'icmp', port: null as number | null };
+  private theme = inject(ThemeService);
+  mode = signal<'single' | 'live'>('single');
+  flows = signal<Flow[]>([]);
+  running = signal(false);
+  interval = 2000;
+  log = signal<{ time: string; text: string; ok: boolean }[]>([]);
+  private liveTimer: any = null;
+  private liveGen = 0;
+  totals = computed(() => {
+    const sent = this.flows().reduce((a, f) => a + f.sent, 0) + this.adhoc().sent;
+    const ok = this.flows().reduce((a, f) => a + f.ok, 0) + this.adhoc().ok;
+    return { sent, ok, loss: sent ? Math.round(((sent - ok) / sent) * 100) : 0 };
+  });
+  private adhoc = signal({ sent: 0, ok: 0 });
 
   canEdit = computed(() => this.auth.can('operator'));
   selNode = computed(() => { this.rev(); return this.selKind() === 'node' ? this.design.nodes.find((n) => n.id === this.selId()) ?? null : null; });
   selLink = computed(() => { this.rev(); return this.selKind() === 'link' ? this.design.links.find((l) => l.id === this.selId()) ?? null : null; });
   ipNodes = computed(() => { this.rev(); return this.design.nodes.filter((n) => n.interfaces.some((i) => i.ip) || (n.svis ?? []).some((s) => s.ip) || n.type === 'cloud'); });
 
+  constructor() {
+    effect(() => { this.theme.dark(); setTimeout(() => this.cy?.style(this.styles())); });
+  }
+
   ngAfterViewInit() {
     this.initCy();
     this.loadList(true);
   }
-  ngOnDestroy() { this.cy?.destroy(); }
+  ngOnDestroy() { this.stopLive(); this.cy?.destroy(); }
 
   @HostListener('window:keydown', ['$event'])
   onKey(e: KeyboardEvent) {
@@ -321,24 +375,33 @@ export class DesignerPage implements AfterViewInit, OnDestroy {
   touch(redraw = false) { this.dirty.set(true); this.rev.update((r) => r + 1); if (redraw) this.render(); this.sim.set(null); }
 
   // ---------------------------------------------------------------- canvas
+  private styles(): any[] {
+    const text = cssRgb('--slate-300'), halo = cssRgb('--ink-900'), wire = cssRgb('--ink-600'), muted = cssRgb('--slate-400');
+    return [
+      { selector: 'node', style: { 'background-opacity': 0, 'background-image': 'data(icon)', 'background-fit': 'contain', shape: 'round-rectangle',
+        width: 46, height: 46, label: 'data(label)', color: text, 'font-family': 'Outfit, sans-serif', 'font-size': 12, 'font-weight': 500,
+        'text-valign': 'bottom', 'text-margin-y': 6, 'text-outline-color': halo, 'text-outline-width': 3 } },
+      { selector: 'node:selected', style: { 'overlay-color': '#465fff', 'overlay-opacity': 0.18, 'overlay-padding': 7 } },
+      { selector: 'node.cable-from', style: { 'overlay-color': '#f79009', 'overlay-opacity': 0.3, 'overlay-padding': 7 } },
+      { selector: 'node.path', style: { 'overlay-color': '#12b76a', 'overlay-opacity': 0.25, 'overlay-padding': 8 } },
+      { selector: 'node.fail', style: { 'overlay-color': '#f04438', 'overlay-opacity': 0.4, 'overlay-padding': 9 } },
+      { selector: 'node.packet', style: { 'background-image': 'none', 'background-opacity': 1, 'background-color': 'data(color)', shape: 'round-rectangle',
+        width: 16, height: 11, 'border-width': 2, 'border-color': halo, label: '', 'z-index': 999, events: 'no', 'overlay-opacity': 0 } },
+      { selector: 'node.packet-dead', style: { 'background-color': '#f04438', width: 20, height: 20, shape: 'ellipse' } },
+      { selector: 'edge', style: { width: 2.5, 'line-color': wire, 'curve-style': 'bezier', label: 'data(label)', 'font-size': 9, color: muted,
+        'font-family': 'Outfit, sans-serif', 'text-rotation': 'autorotate', 'text-outline-color': halo, 'text-outline-width': 3 } },
+      { selector: 'edge[!up]', style: { 'line-color': '#f04438', 'line-style': 'dashed' } },
+      { selector: 'edge:selected', style: { 'line-color': '#465fff', width: 4 } },
+      { selector: 'edge.path', style: { 'line-color': '#12b76a', width: 5 } },
+      { selector: 'edge.reply', style: { 'line-color': '#0ba5ec', width: 5, 'line-style': 'dashed' } },
+      { selector: 'edge.busy', style: { 'line-color': '#465fff', width: 4 } },
+    ];
+  }
+
   private initCy() {
     this.cy = cytoscape({
       container: this.el().nativeElement, maxZoom: 2, minZoom: 0.2, wheelSensitivity: 0.25, boxSelectionEnabled: false,
-      style: [
-        { selector: 'node', style: { 'background-opacity': 0, 'background-image': 'data(icon)', 'background-fit': 'contain', shape: 'round-rectangle',
-          width: 46, height: 46, label: 'data(label)', color: '#cbd5e1', 'font-size': 11, 'text-valign': 'bottom', 'text-margin-y': 5,
-          'text-outline-color': '#0b1220', 'text-outline-width': 2 } as any },
-        { selector: 'node:selected', style: { 'overlay-color': '#2dd4bf', 'overlay-opacity': 0.25, 'overlay-padding': 6 } as any },
-        { selector: 'node.cable-from', style: { 'overlay-color': '#fbbf24', 'overlay-opacity': 0.35, 'overlay-padding': 6 } as any },
-        { selector: 'node.path', style: { 'overlay-color': '#34d399', 'overlay-opacity': 0.3, 'overlay-padding': 7 } as any },
-        { selector: 'node.fail', style: { 'overlay-color': '#f43f5e', 'overlay-opacity': 0.45, 'overlay-padding': 8 } as any },
-        { selector: 'edge', style: { width: 2.5, 'line-color': '#475569', 'curve-style': 'bezier', label: 'data(label)', 'font-size': 8, color: '#94a3b8',
-          'text-rotation': 'autorotate', 'text-outline-color': '#0b1220', 'text-outline-width': 2 } as any },
-        { selector: 'edge[!up]', style: { 'line-color': '#f43f5e', 'line-style': 'dashed', 'target-arrow-shape': 'none' } as any },
-        { selector: 'edge:selected', style: { 'line-color': '#2dd4bf', width: 4 } as any },
-        { selector: 'edge.path', style: { 'line-color': '#34d399', width: 5 } as any },
-        { selector: 'edge.reply', style: { 'line-color': '#38bdf8', width: 5, 'line-style': 'dashed' } as any },
-      ],
+      style: this.styles(),
     });
     this.cy.on('tap', 'node', (ev) => this.tapNode(ev.target.id()));
     this.cy.on('tap', 'edge', (ev) => { this.selId.set(ev.target.id()); this.selKind.set('link'); });
@@ -437,6 +500,7 @@ export class DesignerPage implements AfterViewInit, OnDestroy {
   }
 
   open(id: number | null) {
+    this.stopLive();
     if (this.dirty() && !confirm('Discard unsaved changes?')) return;
     this.designId.set(id);
     this.clearPath();
@@ -520,6 +584,92 @@ export class DesignerPage implements AfterViewInit, OnDestroy {
     if (failAt) setTimeout(() => cy.getElementById(failAt).addClass('fail'), order.length * 160);
   }
 
+  // ---------------------------------------------------------------- live traffic (continuous, like ping -t)
+  private dstOf(v: string) { return this.design.nodes.find((n) => n.name === v || n.id === v)?.id ?? v.trim(); }
+
+  addFlow() {
+    const f: Flow = { id: Math.random().toString(36).slice(2, 8), src: this.t.src, dst: this.dstOf(this.t.dst), dstLabel: this.t.dst,
+      proto: this.t.proto, port: this.t.proto === 'icmp' ? null : this.t.port, color: PALETTE[this.flows().length % PALETTE.length], sent: 0, ok: 0 };
+    this.flows.update((l) => [...l, f]);
+  }
+  removeFlow(id: string) { this.flows.update((l) => l.filter((f) => f.id !== id)); }
+
+  startLive() {
+    this.clearPath();
+    this.flows.update((l) => l.map((f) => ({ ...f, sent: 0, ok: 0 })));
+    this.adhoc.set({ sent: 0, ok: 0 });
+    this.log.set([]);
+    this.running.set(true);
+    const gen = ++this.liveGen;
+    this.tick(gen);
+  }
+
+  stopLive() {
+    this.running.set(false);
+    this.liveGen++;
+    clearTimeout(this.liveTimer);
+    this.cy?.nodes('.packet').remove();
+  }
+
+  private tick(gen: number) {
+    const id = this.designId();
+    if (!id || gen !== this.liveGen) return;
+    const flows: Flow[] = this.flows().length ? this.flows()
+      : [{ id: '_', src: this.t.src, dst: this.dstOf(this.t.dst), dstLabel: this.t.dst, proto: this.t.proto, port: this.t.proto === 'icmp' ? null : this.t.port, color: PALETTE[0], sent: 0, ok: 0 }];
+    for (const f of flows) {
+      // every cycle simulates the CURRENT (possibly unsaved) design, so edits show up immediately
+      this.api.post<SimResult>(`designs/${id}/simulate/`, { src: f.src, dst: f.dst, proto: f.proto, port: f.port, data: this.design }).subscribe({
+        next: (r) => { if (gen === this.liveGen) this.recordFlow(f, r); },
+        error: (e) => { if (gen === this.liveGen) this.pushLog(`${this.nodeName(f.src)} → ${f.dstLabel}: ${errorText(e)}`, false); },
+      });
+    }
+    this.liveTimer = setTimeout(() => this.tick(gen), this.interval);
+  }
+
+  private recordFlow(f: Flow, r: SimResult) {
+    const bump = <T extends { sent: number; ok: number }>(x: T): T => ({ ...x, sent: x.sent + 1, ok: x.ok + (r.ok ? 1 : 0) });
+    if (f.id === '_') this.adhoc.update(bump); else this.flows.update((l) => l.map((x) => (x.id === f.id ? bump(x) : x)));
+    const label = f.proto === 'icmp' ? 'ping' : `${f.proto.toUpperCase()} :${f.port}`;
+    if (r.ok) {
+      const cloud = r.forward.nodes.some((n: string) => this.design.nodes.find((d) => d.id === n)?.type === 'cloud');
+      const ms = Math.round((r.forward.hops + (r.reply?.hops ?? 0)) * (0.4 + Math.random() * 0.5) + (cloud ? 18 + Math.random() * 8 : 0));
+      this.pushLog(`Reply from ${r.dst.ip}: ${label} ${this.nodeName(f.src)} → ${this.nodeName(r.dst.node ?? '') || r.dst.ip}, ${r.forward.hops} hop${r.forward.hops === 1 ? '' : 's'}, time≈${ms} ms`, true);
+    } else {
+      this.pushLog(`${this.nodeName(f.src)} → ${f.dstLabel} ${label}: ${r.summary.replace(/^Failed: /, 'failed — ')}`, false);
+    }
+    void this.fly(r, f.color);
+  }
+
+  private pushLog(text: string, ok: boolean) {
+    const time = new Date().toLocaleTimeString([], { hour12: false });
+    this.log.update((l) => [{ time, text, ok }, ...l].slice(0, 80));
+  }
+
+  /** Animate one packet along the request path and, if it arrived, back along the reply path. */
+  private async fly(r: SimResult, color: string) {
+    const cy = this.cy;
+    if (!cy) return;
+    const hop = Math.min(420, Math.max(160, this.interval / Math.max(4, (r.forward.nodes.length + (r.reply?.nodes.length ?? 0)) * 1.3)));
+    const travel = async (nodes: string[], links: string[], dead: boolean) => {
+      const first = cy.getElementById(nodes[0]);
+      if (!nodes.length || first.empty()) return;
+      const pkt = cy.add({ group: 'nodes', data: { id: `pkt-${Math.random().toString(36).slice(2, 9)}`, color }, position: { ...first.position() }, classes: 'packet' } as any);
+      pkt.ungrabify(); pkt.unselectify();
+      for (let i = 1; i < nodes.length; i++) {
+        const target = cy.getElementById(nodes[i]);
+        if (target.empty() || pkt.removed()) return;
+        const edge = links[i - 1] ? cy.getElementById(links[i - 1]) : null;
+        edge?.addClass('busy');
+        await Promise.race([pkt.animation({ position: { ...target.position() }, duration: hop, easing: 'ease-in-out-sine' } as any).play().promise(), sleep(hop + 300)]);
+        edge?.removeClass('busy');
+      }
+      if (dead && !pkt.removed()) { pkt.addClass('packet-dead'); await sleep(500); }
+      if (!pkt.removed()) pkt.remove();
+    };
+    await travel(r.forward.nodes, r.forward.links, !r.forward.ok);
+    if (r.forward.ok && r.reply) await travel(r.reply.nodes, r.reply.links, !r.reply.ok);
+  }
+
   runMatrix() {
     const id = this.designId();
     if (id) this.api.post<any>(`designs/${id}/matrix/`, { data: this.design }).subscribe({ next: (m) => this.matrix.set(m), error: (e) => this.toast.error(errorText(e)) });
@@ -530,3 +680,5 @@ export class DesignerPage implements AfterViewInit, OnDestroy {
     if (id) this.api.post<any>(`designs/${id}/check/`, { data: this.design }).subscribe({ next: (r) => this.issues.set(r.issues), error: (e) => this.toast.error(errorText(e)) });
   }
 }
+
+const sleep = (ms: number) => new Promise<void>((res) => setTimeout(res, ms));

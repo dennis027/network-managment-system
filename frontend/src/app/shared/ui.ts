@@ -107,10 +107,10 @@ export class ModalComponent {
   selector: 'nms-page-header',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="mb-5 flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 class="text-xl font-semibold text-slate-100">{{ title() }}</h1>
-        @if (subtitle()) { <p class="mt-1 text-sm text-slate-400">{{ subtitle() }}</p> }
+    <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <div class="min-w-0">
+        <h1 class="text-2xl font-semibold text-slate-100">{{ title() }}</h1>
+        @if (subtitle()) { <p class="mt-1 max-w-3xl text-sm text-slate-400">{{ subtitle() }}</p> }
       </div>
       <div class="flex flex-wrap items-center gap-2"><ng-content /></div>
     </div>`,

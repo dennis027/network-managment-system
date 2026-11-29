@@ -8,9 +8,9 @@ import { ThemeService } from '../core/theme.service';
 echarts.use([LineChart, BarChart, PieChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, CanvasRenderer]);
 
 export type ChartOptions = echarts.EChartsCoreOption;
-export const PALETTE = ['#2dd4bf', '#818cf8', '#fbbf24', '#f472b6', '#38bdf8', '#a3e635', '#fb923c', '#c084fc'];
+export const PALETTE = ['#465fff', '#12b76a', '#f79009', '#f04438', '#0ba5ec', '#7a5af8', '#ee46bc', '#15b79e'];
 
-function cssRgb(name: string) {
+export function cssRgb(name: string) {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim().split(/\s+/).join(',');
   return v ? `rgb(${v})` : '#94a3b8';
 }

@@ -12,7 +12,7 @@ const SECURITY_KINDS = 'new_mac,firewall_change,config_change,vpn_connected,vpn_
   selector: 'nms-security',
   imports: [DatePipe, RouterLink, CrudComponent, PageHeaderComponent, SeverityComponent, EmptyComponent],
   template: `
-    <div class="mb-4 flex overflow-x-auto border-b border-ink-700">
+    <div class="segmented mb-5">
       @for (t of tabs; track t[0]) { <button class="tab" [class.tab-active]="tab() === t[0]" (click)="tab.set(t[0])">{{ t[1] }}</button> }
     </div>
     @switch (tab()) {

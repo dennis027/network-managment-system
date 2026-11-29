@@ -2,51 +2,63 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Theme tokens (RGB triplets). Dark NOC theme by default; `.light` on <html> is handled by removing `.dark`. */
+/* Design tokens (RGB triplets), same values as KodiDesk. `.dark` on <html> switches theme. */
 :root {
   color-scheme: light;
-  --ink-950: 243 246 249; --ink-900: 255 255 255; --ink-850: 246 248 251; --ink-800: 236 240 245;
-  --ink-700: 224 229 237; --ink-600: 203 211 223;
-  --slate-100: 15 23 42; --slate-200: 30 41 59; --slate-300: 51 65 85; --slate-400: 100 116 139;
-  --slate-500: 107 114 128; --slate-600: 148 163 184;
-  --brand-200: 17 94 89; --brand-300: 15 118 110; --brand-400: 13 148 136;
-  --rose-200: 159 18 57; --rose-300: 190 18 60; --rose-400: 225 29 72;
-  --amber-200: 146 64 14; --amber-300: 180 83 9;
-  --emerald-300: 4 120 87; --sky-300: 3 105 161; --violet-300: 109 40 217;
+  /* surfaces: page, card, subtle fill, hover, border, strong border */
+  --ink-950: 249 250 251; --ink-900: 255 255 255; --ink-850: 252 252 253; --ink-800: 242 244 247;
+  --ink-700: 228 231 236; --ink-600: 208 213 221;
+  /* text: 100 strongest … 600 faintest */
+  --slate-100: 16 24 40; --slate-200: 29 41 57; --slate-300: 52 64 84; --slate-400: 102 112 133;
+  --slate-500: 152 162 179; --slate-600: 208 213 221;
+  --brand-25: 242 247 255; --brand-50: 236 243 255; --brand-100: 221 233 255;
+  --brand-200: 54 65 245; --brand-300: 70 95 255; --brand-400: 70 95 255;
+  --rose-200: 180 35 24; --rose-300: 217 45 32; --rose-400: 240 68 56;
+  --amber-200: 181 71 8; --amber-300: 220 104 3;
+  --emerald-300: 3 152 85; --sky-300: 2 106 162; --violet-300: 105 56 239;
 }
 .dark {
   color-scheme: dark;
-  --ink-950: 8 12 20; --ink-900: 13 19 31; --ink-850: 17 24 39; --ink-800: 24 32 50;
-  --ink-700: 35 45 68; --ink-600: 55 66 94;
-  --slate-100: 241 245 249; --slate-200: 226 232 240; --slate-300: 203 213 225; --slate-400: 148 163 184;
-  --slate-500: 100 116 139; --slate-600: 71 85 105;
-  --brand-200: 153 246 228; --brand-300: 94 234 212; --brand-400: 45 212 191;
-  --rose-200: 254 205 211; --rose-300: 253 164 175; --rose-400: 251 113 133;
-  --amber-200: 253 230 138; --amber-300: 252 211 77;
-  --emerald-300: 110 231 183; --sky-300: 125 211 252; --violet-300: 196 181 253;
+  --ink-950: 12 17 29; --ink-900: 22 27 38; --ink-850: 17 22 34; --ink-800: 31 36 47;
+  --ink-700: 42 48 60; --ink-600: 58 64 77;
+  --slate-100: 245 245 246; --slate-200: 236 236 237; --slate-300: 206 207 210; --slate-400: 148 150 156;
+  --slate-500: 133 136 142; --slate-600: 58 64 77;
+  --brand-25: 20 26 53; --brand-50: 26 34 71; --brand-100: 39 51 122;
+  --brand-200: 156 185 255; --brand-300: 117 146 255; --brand-400: 117 146 255;
+  --rose-200: 254 205 202; --rose-300: 249 112 102; --rose-400: 240 68 56;
+  --amber-200: 254 223 137; --amber-300: 253 176 34;
+  --emerald-300: 71 205 137; --sky-300: 125 211 252; --violet-300: 189 180 254;
 }
 
-html, body { height: 100%; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-body { @apply bg-ink-950 text-slate-200 antialiased; }
+html, body { height: 100%; }
+body { @apply bg-ink-950 font-sans text-slate-300 antialiased; font-size: 14px; }
+h1, h2, h3 { letter-spacing: -0.01em; }
 
 @layer components {
-  .card { @apply rounded-2xl border border-ink-700 bg-ink-900 p-5 shadow-soft; }
-  .card-title { @apply mb-3 flex items-center justify-between text-sm font-semibold text-slate-200; }
-  .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50; }
-  .btn-sm { @apply px-2.5 py-1 text-xs; }
-  .btn-primary { @apply btn bg-brand-600 text-white shadow-sm hover:bg-brand-500; }
-  .btn-ghost { @apply btn border border-ink-700 bg-ink-900 text-slate-300 hover:border-brand-400 hover:text-brand-300; }
-  .btn-danger { @apply btn bg-rose-600 text-white hover:bg-rose-500; }
-  .input { @apply w-full rounded-xl border border-ink-700 bg-ink-850 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20; }
-  .label { @apply mb-1 block text-xs font-medium uppercase tracking-wide text-slate-400; }
+  .card { @apply rounded-2xl border border-ink-700 bg-ink-900 p-5 shadow-xs; }
+  .card-title { @apply mb-3 flex items-center justify-between text-base font-semibold text-slate-100; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-sm { @apply px-3 py-1.5 text-xs; }
+  .btn-primary { @apply btn bg-brand-500 text-white shadow-xs hover:bg-brand-600; }
+  .btn-ghost { @apply btn border border-ink-600 bg-ink-900 text-slate-300 shadow-xs hover:bg-ink-800 hover:text-slate-100; }
+  .btn-outline { @apply btn border border-brand-100 bg-ink-900 text-brand-300 hover:bg-brand-50; }
+  .btn-danger { @apply btn bg-rose-500 text-white hover:bg-rose-600; }
+  .input { @apply w-full rounded-lg border border-ink-600 bg-ink-900 px-3.5 py-2.5 text-sm text-slate-200 placeholder-slate-500 shadow-xs focus:border-brand-300 focus:outline-none focus:ring-4 focus:ring-brand-500/10; }
+  .label { @apply mb-1.5 block text-sm font-medium text-slate-300; }
   .table { @apply w-full text-left text-sm; }
-  .table th { @apply whitespace-nowrap border-b border-ink-700 px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-400; }
-  .table td { @apply border-b border-ink-800 px-3 py-2 align-middle; }
+  .table th { @apply whitespace-nowrap border-b border-ink-700 px-5 py-3 text-[13px] font-medium text-slate-400; }
+  .table td { @apply border-b border-ink-700 px-5 py-3.5 align-middle text-slate-300; }
+  .table tbody tr:last-child td { @apply border-b-0; }
   .table tbody tr:hover td { @apply bg-ink-850; }
-  .mono { @apply font-mono text-xs; }
-  .tab { @apply cursor-pointer whitespace-nowrap border-b-2 border-transparent px-3 py-2.5 text-sm font-medium text-slate-400 hover:text-slate-200; }
-  .tab-active { @apply border-brand-500 text-brand-300; }
-  .chip { @apply inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-medium; }
+  .mono { @apply font-mono text-[13px] tracking-tight; }
+  /* Segmented control (KodiDesk "Active 9 | Ended 1") */
+  .segmented { @apply inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-ink-800 p-1; }
+  .tab { @apply cursor-pointer whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium text-slate-400 transition hover:text-slate-200; }
+  .tab-active { @apply bg-ink-900 text-slate-100 shadow-soft; }
+  .chip { @apply inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium; }
+  .chip-brand { @apply chip bg-brand-50 text-brand-300; }
+  .count { @apply inline-flex min-w-5 items-center justify-center rounded-full bg-brand-50 px-1.5 text-[11px] font-semibold text-brand-300; }
   .muted { @apply text-slate-400; }
   .link { @apply text-brand-300 hover:underline; }
+  .kbd { @apply rounded-md border border-ink-600 bg-ink-850 px-1.5 py-0.5 font-sans text-[11px] text-slate-400; }
 }

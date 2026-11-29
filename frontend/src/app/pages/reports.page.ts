@@ -1,3 +1,4 @@
+import { ActivatedRoute } from '@angular/router';
 import { DatePipe } from '@angular/common';
 import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -20,7 +21,7 @@ const KIND_OPTS = KINDS.map(([value, label]) => ({ value, label }));
   selector: 'nms-reports',
   imports: [DatePipe, FormsModule, CrudComponent, PageHeaderComponent, StatusComponent, EmptyComponent, IconComponent],
   template: `
-    <div class="mb-4 flex overflow-x-auto border-b border-ink-700">
+    <div class="segmented mb-5">
       @for (t of tabs(); track t[0]) { <button class="tab" [class.tab-active]="tab() === t[0]" (click)="tab.set(t[0])">{{ t[1] }}</button> }
     </div>
     @switch (tab()) {
@@ -124,7 +125,10 @@ export class ReportsPage implements OnInit, OnDestroy {
       { key: 'devices', label: 'Devices', type: 'multi', source: { endpoint: 'devices/' } }],
   };
 
+  private route = inject(ActivatedRoute);
+
   ngOnInit() {
+    this.route.queryParamMap.subscribe((q) => { const t = q.get('tab'); if (t) this.tab.set(t); });
     const restricted = this.auth.restricted();
     this.tabs.set(restricted ? [['generate', 'Reports'], ['sla', 'SLA']] : [['generate', 'Reports'], ['schedules', 'Schedules'], ['sla', 'SLA policies']]);
     this.applyPreset();

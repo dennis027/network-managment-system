@@ -1,4 +1,6 @@
-import { AfterViewInit, Component, ElementRef, OnDestroy, inject, signal, viewChild } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, OnDestroy, effect, inject, signal, viewChild } from '@angular/core';
+import { ThemeService } from '../core/theme.service';
+import { cssRgb } from '../shared/chart';
 import { Router } from '@angular/router';
 import cytoscape from 'cytoscape';
 import { Subscription } from 'rxjs';
@@ -10,7 +12,7 @@ import { IconComponent } from '../shared/icon';
 import { ToastService } from '../shared/toast';
 import { ModalComponent, PageHeaderComponent, StatusComponent } from '../shared/ui';
 
-const COLORS: Record<string, string> = { up: '#34d399', warning: '#fbbf24', down: '#f43f5e', unknown: '#64748b', paused: '#38bdf8' };
+const COLORS: Record<string, string> = { up: '#12b76a', warning: '#f79009', down: '#f04438', unknown: '#98a2b3', paused: '#0ba5ec' };
 const SHAPES: Record<string, string> = { router: 'round-rectangle', switch: 'rectangle', firewall: 'diamond', access_point: 'ellipse', vpn_gateway: 'hexagon', server: 'barrel', other: 'ellipse' };
 
 @Component({
@@ -85,6 +87,9 @@ export class TopologyPage implements AfterViewInit, OnDestroy {
     { key: 'label', label: 'Label' },
   ];
 
+  private theme = inject(ThemeService);
+  private themed = effect(() => { this.theme.dark(); if (this.cy) setTimeout(() => this.load()); });
+
   ngAfterViewInit() {
     this.load();
     this.sub = this.live.messages.subscribe((m) => {
@@ -113,6 +118,7 @@ export class TopologyPage implements AfterViewInit, OnDestroy {
         ...g.edges.map((e: any) => ({ data: { ...e, label: [e.a_interface, e.b_interface].filter(Boolean).join(' ↔ ') } })),
       ];
       const hasPositions = Object.keys(g.positions ?? {}).length > 0;
+      const text = cssRgb('--slate-300'), halo = cssRgb('--ink-900'), wire = cssRgb('--ink-600');
       this.cy?.destroy();
       this.cy = cytoscape({
         container: this.el().nativeElement,
@@ -124,14 +130,14 @@ export class TopologyPage implements AfterViewInit, OnDestroy {
         style: [
           { selector: 'node', style: {
             'background-color': (n: any) => COLORS[n.data('status')] ?? COLORS['unknown'], shape: (n: any) => SHAPES[n.data('device_type')] ?? 'ellipse',
-            label: 'data(label)', color: '#cbd5e1', 'font-size': 11, 'text-valign': 'bottom', 'text-margin-y': 6, width: 30, height: 30,
-            'border-width': 2, 'border-color': '#0b1220', 'text-outline-color': '#0b1220', 'text-outline-width': 2 } as any },
-          { selector: 'node[?root_cause]', style: { 'border-width': 5, 'border-color': '#f43f5e', width: 38, height: 38 } as any },
+            label: 'data(label)', color: text, 'font-family': 'Outfit, sans-serif', 'font-size': 12, 'text-valign': 'bottom', 'text-margin-y': 6, width: 30, height: 30,
+            'border-width': 3, 'border-color': halo, 'text-outline-color': halo, 'text-outline-width': 3 } as any },
+          { selector: 'node[?root_cause]', style: { 'border-width': 5, 'border-color': '#f04438', width: 38, height: 38 } as any },
           { selector: 'node[impacted_by]', style: { opacity: 0.55 } as any },
-          { selector: 'edge', style: { width: 2, 'line-color': '#334155', 'curve-style': 'bezier', label: 'data(label)', 'font-size': 8, color: '#64748b', 'text-rotation': 'autorotate' } as any },
-          { selector: 'edge[status = "down"]', style: { 'line-color': '#f43f5e', 'line-style': 'dashed' } as any },
+          { selector: 'edge', style: { width: 2, 'line-color': wire, 'curve-style': 'bezier', label: 'data(label)', 'font-size': 9, color: cssRgb('--slate-400'), 'text-outline-color': halo, 'text-outline-width': 2, 'text-rotation': 'autorotate' } as any },
+          { selector: 'edge[status = "down"]', style: { 'line-color': '#f04438', 'line-style': 'dashed' } as any },
           { selector: 'edge[kind = "wireless"]', style: { 'line-style': 'dotted' } as any },
-          { selector: ':selected', style: { 'overlay-color': '#2dd4bf', 'overlay-opacity': 0.15 } as any },
+          { selector: ':selected', style: { 'overlay-color': '#465fff', 'overlay-opacity': 0.15 } as any },
         ],
       });
       this.cy.on('tap', 'node', (ev) => this.selected.set(ev.target.data()));

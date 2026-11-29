@@ -185,11 +185,19 @@ export class EntityFormComponent implements OnInit {
   imports: [FormsModule, RouterLink, IconComponent, ModalComponent, EmptyComponent, PageHeaderComponent, StatusComponent, EntityFormComponent],
   template: `
     <nms-page-header [title]="cfg().title" [subtitle]="cfg().subtitle ?? ''">
-      @if (cfg().search) { <input class="input w-56" placeholder="Search…" [(ngModel)]="q" (keyup.enter)="load()" /> }
-      <button class="btn-ghost" (click)="load()" title="Refresh"><nms-icon name="refresh" [size]="15" /></button>
-      @if (canWrite() && cfg().fields?.length) { <button class="btn-primary" (click)="open(null)"><nms-icon name="plus" [size]="15" />Add</button> }
+      @if (canWrite() && cfg().fields?.length) { <button class="btn-primary" (click)="open(null)"><nms-icon name="plus" [size]="15" />{{ addLabel() }}</button> }
     </nms-page-header>
     <div class="card overflow-x-auto !p-0">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-ink-700 px-5 py-4">
+        <span class="text-sm text-slate-400">{{ count() }} {{ count() === 1 ? 'item' : 'items' }}</span>
+        <div class="flex items-center gap-2">
+          @if (cfg().search) {
+            <div class="relative"><nms-icon name="search" [size]="16" class="pointer-events-none absolute left-3.5 top-3 text-slate-400" />
+              <input class="input !w-72 !pl-10" placeholder="Search…" [(ngModel)]="q" (keyup.enter)="load()" (ngModelChange)="debounced()" /></div>
+          }
+          <button class="btn-ghost !px-3" (click)="load()" title="Refresh"><nms-icon name="refresh" [size]="15" /></button>
+        </div>
+      </div>
       @if (rows().length) {
         <table class="table">
           <thead><tr>@for (c of cfg().columns; track $index) {<th>{{ c.label }}</th>}<th></th></tr></thead>
@@ -238,6 +246,9 @@ export class CrudComponent implements OnInit {
   editing = signal<any | null>(null);
   q = '';
   canWrite = computed(() => !this.cfg().readonly && this.auth.can(this.cfg().writeRole ?? 'admin'));
+  addLabel = computed(() => 'New ' + this.cfg().title.toLowerCase().replace(/ies$/, 'y').replace(/s$/, ''));
+  private searchTimer: any;
+  debounced() { clearTimeout(this.searchTimer); this.searchTimer = setTimeout(() => this.load(), 300); }
 
   ngOnInit() { this.load(); }
 

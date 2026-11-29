@@ -18,6 +18,11 @@ The Angular SPA lives in `frontend/` and is built into the nginx image, so a sin
 | Security visibility | Security timeline, known-MAC registry with trust flags, RouterOS config fingerprints |
 | Discovery, Checks, Settings, Platform | Self-explanatory; Platform is visible to `is_staff` users only |
 
+The UI shares its design system with KodiDesk: the Outfit font, brand `#465fff`, the same gray scale and
+radii, and light/dark themes that follow the OS until the user chooses one. It has a collapsible sidebar, a
+Ctrl/⌘-K command palette for jumping to any page or device, and a dismissible "Step x of 6" setup guide
+(authorised networks → credentials → devices → alert channels → alert rules → reports).
+
 Customer-portal members get a reduced menu: dashboard, devices, topology, incidents and reports, all filtered to their device groups.
 
 ## Advanced monitoring (Phase 4)
@@ -109,6 +114,13 @@ traffic would get through, before touching real equipment.
   - a missing return route ("one-way only").
 - **Firewalls vs routers:** firewalls default-deny and are **stateful** (replies to allowed sessions pass). Router
   ACLs default-allow and are **stateless** (replies must be permitted explicitly).
+- **Live traffic** (the *Live traffic* tab) runs continuously, like `ping -t` in a real lab. Each traffic flow you
+  add (any mix of ping, TCP and UDP) fires every 1, 2 or 5 seconds. A coloured packet travels hop by hop to the
+  destination and back, and cables light up as packets cross them. A packet that dies turns red where it was
+  dropped. Every cycle re-simulates the *current, unsaved* canvas, so cutting a cable, shutting a port or editing a
+  rule mid-run shows up on the next packet. A rolling log ("Reply from 8.8.8.8: … time≈24 ms" or the failure
+  reason) and sent / replies / loss counters complete the picture. Round-trip times are illustrative estimates,
+  not measurements.
 - **Reachability matrix** pings every end host to every other (up to 40 hosts); click a red cell to trace it.
   **Check config** flags duplicate IPs, gateways outside their subnet, network/broadcast addresses, overlapping
   router subnets, inactive static routes, rule-less firewalls, uncabled ports, and access/native VLAN or mode

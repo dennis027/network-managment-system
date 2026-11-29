@@ -45,7 +45,7 @@ const RANGES: [string, number][] = [['1h', 1], ['6h', 6], ['24h', 24], ['7d', 16
         </div>
       </div>
 
-      <div class="mb-4 flex overflow-x-auto border-b border-ink-700">
+      <div class="segmented mb-5">
         @for (t of tabs; track t) { <button class="tab capitalize" [class.tab-active]="tab() === t" (click)="setTab(t)">{{ t }}</button> }
       </div>
 

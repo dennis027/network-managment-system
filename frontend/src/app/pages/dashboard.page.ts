@@ -48,15 +48,14 @@ import { EmptyComponent, KpiComponent, PageHeaderComponent, SeverityComponent, S
       <div class="mt-4 grid gap-4 xl:grid-cols-3">
         <div class="card xl:col-span-2">
           <div class="card-title">Device health <span class="text-xs font-normal text-slate-400">{{ devices().length }} devices · live</span></div>
-          <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
+          <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
             @for (dv of devices(); track dv.id) {
               <a [routerLink]="['/devices', dv.id]" class="rounded-xl border px-3 py-2 transition hover:border-brand-400"
                  [class]="dv.status === 'down' ? 'border-rose-500/50 bg-rose-500/10' : dv.status === 'warning' ? 'border-amber-500/40 bg-amber-500/5' : 'border-ink-700 bg-ink-850'">
-                <div class="flex items-center justify-between gap-2"><span class="truncate text-sm font-medium text-slate-100">{{ dv.name }}</span><nms-status [value]="dv.status" /></div>
-                <div class="mt-1 flex justify-between text-xs text-slate-400">
-                  <span class="mono">{{ dv.management_ip }}</span>
-                  <span>{{ dv.latest?.['icmp.rtt_avg_ms'] != null ? num(dv.latest['icmp.rtt_avg_ms'], 1, ' ms') : '' }}</span>
-                </div>
+                <div class="truncate text-sm font-medium text-slate-100" [title]="dv.name">{{ dv.name }}</div>
+                <div class="mt-1.5 flex items-center justify-between gap-2"><nms-status [value]="dv.status" />
+                  <span class="whitespace-nowrap text-xs tabular-nums text-slate-400">{{ dv.latest?.['icmp.rtt_avg_ms'] != null ? num(dv.latest['icmp.rtt_avg_ms'], 1, ' ms') : '' }}</span></div>
+                <div class="mono mt-1 truncate text-slate-400">{{ dv.management_ip }}</div>
               </a>
             } @empty { <nms-empty text="No devices yet — add one under Devices or run a discovery." icon="server" /> }
           </div>

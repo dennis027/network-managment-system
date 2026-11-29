@@ -1,4 +1,5 @@
-import { Component, signal } from '@angular/core';
+import { ActivatedRoute, Router as NgRouter } from '@angular/router';
+import { Component, inject, signal } from '@angular/core';
 import { CrudComponent, CrudConfig } from '../shared/crud';
 
 const EVENT_KINDS = ['reboot', 'link_down', 'link_up', 'version_change', 'identity_change', 'poll_error', 'new_mac', 'vpn_connected', 'vpn_disconnected',
@@ -103,8 +104,8 @@ const LOG: CrudConfig = {
   selector: 'nms-alerting',
   imports: [CrudComponent],
   template: `
-    <div class="mb-4 flex overflow-x-auto border-b border-ink-700">
-      @for (t of tabs; track t[0]) { <button class="tab" [class.tab-active]="tab() === t[0]" (click)="tab.set(t[0])">{{ t[1] }}</button> }
+    <div class="segmented mb-5">
+      @for (t of tabs; track t[0]) { <button class="tab" [class.tab-active]="tab() === t[0]" (click)="setTab(t[0])">{{ t[1] }}</button> }
     </div>
     @switch (tab()) {
       @case ('rules') { <nms-crud [cfg]="rules" /> }
@@ -114,7 +115,11 @@ const LOG: CrudConfig = {
     }`,
 })
 export class AlertingPage {
-  tabs = [['rules', 'Rules'], ['channels', 'Channels'], ['maintenance', 'Maintenance windows'], ['log', 'Delivery log']];
+  private route = inject(ActivatedRoute);
+  private ngRouter = inject(NgRouter);
+  constructor() { this.route.queryParamMap.subscribe((q) => { const t = q.get('tab'); if (t) this.tab.set(t); }); }
+  setTab(t: string) { this.tab.set(t); this.ngRouter.navigate([], { queryParams: { tab: t }, replaceUrl: true }); }
+  tabs = [['rules', 'Alert rules'], ['channels', 'Where alerts go'], ['maintenance', 'Maintenance windows'], ['log', 'Delivery log']];
   tab = signal('rules');
   rules = RULES; channels = CHANNELS; maint = MAINT; log = LOG;
 }
