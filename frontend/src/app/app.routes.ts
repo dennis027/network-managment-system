@@ -14,6 +14,7 @@ export const routes: Routes = [
       { path: 'devices', loadComponent: () => import('./pages/devices.page').then((m) => m.DevicesPage) },
       { path: 'devices/:id', loadComponent: () => import('./pages/device-detail.page').then((m) => m.DeviceDetailPage) },
       { path: 'topology', loadComponent: () => import('./pages/topology.page').then((m) => m.TopologyPage) },
+      { path: 'designer', loadComponent: () => import('./pages/designer.page').then((m) => m.DesignerPage) },
       { path: 'traffic', loadComponent: () => import('./pages/traffic.page').then((m) => m.TrafficPage) },
       { path: 'checks', loadComponent: () => import('./pages/checks.page').then((m) => m.ChecksPage) },
       { path: 'incidents', loadComponent: () => import('./pages/incidents.page').then((m) => m.IncidentsPage) },

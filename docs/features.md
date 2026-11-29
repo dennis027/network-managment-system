@@ -84,3 +84,39 @@ Data comes from hourly rollups for closed hours plus raw samples for the still-o
 - **Customer portal:** a member restricted to device groups is forced to the viewer role. They see only those devices, their interfaces, events, sessions and incidents, plus the dashboard, topology, reports and SLA, all filtered. Every other endpoint (sites, credentials, audit, MAC registry, the live feed…) returns 403.
 - **SLA policies:** a target % over all devices or selected devices, groups and sites, reported per calendar month.
 - **Platform admin:** `is_staff` users list tenants with usage, change plan, subscription status or the device override, and cancel tenants (which deactivates them). A payment-provider webhook would call the same endpoint.
+
+## Network designer (what-if simulation)
+
+*Monitor → Network designer* lets you draw a network that doesn't have to exist yet, configure it, and test whether
+traffic would get through, before touching real equipment.
+
+- **Devices:** router, L3 switch, switch, firewall, access point, server, PC and an internet cloud. Drag to arrange,
+  use *Connect cable* to wire ports, click a cable to cut or reconnect it (failure testing).
+- **Configuration:**
+  - Interface IP/prefix and enable/shutdown.
+  - Switchports as access (VLAN) or trunk (allowed and native VLANs).
+  - Router/firewall sub-interfaces with an 802.1Q tag (router-on-a-stick) and L3-switch SVIs.
+  - Static and default routes, and host default gateways.
+  - Ordered ACL/firewall rules (allow/deny, src/dst CIDR, protocol, port).
+  - Server listening ports, and the addresses an internet cloud represents.
+- **Simulate:** ping, TCP or UDP from a device to a device or IP. The packet walk does ARP within the VLAN broadcast
+  domain (through switches and trunks), longest-prefix routing (connected, static, default), ACLs and TTL, then
+  checks the reply path separately. The path animates on the canvas: green for the request, blue dashes for the
+  reply, and red at the failing device. Each hop is explained, including the exact reason for a failure:
+  - no or off-subnet gateway, or an ARP failure (with the VLAN or trunk that filtered it);
+  - a cut cable or a shut port, or no route;
+  - a routing loop or TTL exceeded, an ACL or firewall deny, or a closed port;
+  - a missing return route ("one-way only").
+- **Firewalls vs routers:** firewalls default-deny and are **stateful** (replies to allowed sessions pass). Router
+  ACLs default-allow and are **stateless** (replies must be permitted explicitly).
+- **Reachability matrix** pings every end host to every other (up to 40 hosts); click a red cell to trace it.
+  **Check config** flags duplicate IPs, gateways outside their subnet, network/broadcast addresses, overlapping
+  router subnets, inactive static routes, rule-less firewalls, uncabled ports, and access/native VLAN or mode
+  mismatches.
+- **Start points:** blank, a sample campus (two VLANs, L3 core, firewall, ISP, internet) or a copy of your live
+  discovered topology.
+- **Not modelled:** NAT, dynamic routing (OSPF/BGP), spanning tree, DHCP and QoS. Designs are separate from live
+  monitoring; nothing is pushed to devices.
+
+API: `CRUD /api/designs/` (operator to edit), `POST /api/designs/{id}/simulate/` `{src, dst, proto, port, data?}`,
+`/matrix/`, `/check/`. Pass `data` to test unsaved edits; viewers may simulate but not edit.

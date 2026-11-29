@@ -15,6 +15,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
     { path: '/dashboard', label: 'NOC dashboard', icon: 'dashboard', customer: true },
     { path: '/devices', label: 'Devices', icon: 'server', customer: true },
     { path: '/topology', label: 'Topology', icon: 'topology', customer: true },
+    { path: '/designer', label: 'Network designer', icon: 'layers' },
     { path: '/traffic', label: 'Traffic analytics', icon: 'chart' },
     { path: '/checks', label: 'Service checks', icon: 'globe' },
   ] },
