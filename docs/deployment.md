@@ -85,6 +85,21 @@ Limitations on Render:
 - No flow collector: Render cannot receive inbound UDP.
 - Beat polls every 10 s, so the Neon compute never suspends. Budget compute hours accordingly.
 
+## Dashboard on GitHub Pages
+
+The SPA can also be served from GitHub Pages while the API stays on Render
+(`.github/workflows/pages.yml`, runs on pushes to `main` that touch `frontend/`):
+
+1. Repository **Settings → Pages → Source: GitHub Actions**.
+2. **Settings → Secrets and variables → Actions → Variables**: add `NMS_API_BASE` = the Render web
+   service URL (e.g. `https://den-nms-web.onrender.com`). The workflow writes it into
+   `<meta name="nms-api-base">`; an empty value (Docker/Render builds) means same-origin.
+3. On Render, `CORS_ALLOWED_ORIGINS` (in `render.yaml`) must contain the Pages origin
+   (`https://<user>.github.io`, no path). CORS applies to `/api/` only, without credentials (auth is a
+   Bearer token); the same origins may open the `/ws/` live socket.
+
+The build uses `--base-href /<repo>/` and ships `404.html` (a copy of `index.html`) so deep links work.
+
 ## Network reachability
 
 Pollers reach devices through `monitor-net` via the Docker host's routing/NAT. So devices see the **Docker host's
