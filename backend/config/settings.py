@@ -39,11 +39,16 @@ CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 if os.environ.get("PUBLIC_BASE_URL"):
     from urllib.parse import urlsplit as _urlsplit
 
-    _public = os.environ["PUBLIC_BASE_URL"].rstrip("/")
-    if _urlsplit(_public).hostname and _urlsplit(_public).hostname not in ALLOWED_HOSTS:
-        ALLOWED_HOSTS.append(_urlsplit(_public).hostname)
-    if _public not in CSRF_TRUSTED_ORIGINS:
-        CSRF_TRUSTED_ORIGINS.append(_public)
+    _public = _urlsplit(os.environ["PUBLIC_BASE_URL"])
+    if _public.hostname and _public.hostname not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(_public.hostname)
+    if _public.scheme and _public.netloc and f"{_public.scheme}://{_public.netloc}" not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(f"{_public.scheme}://{_public.netloc}")
+if os.environ.get("RENDER_EXTERNAL_HOSTNAME"):  # set by Render on web services (the API's own host)
+    ALLOWED_HOSTS.append(os.environ["RENDER_EXTERNAL_HOSTNAME"])
+# Reverse proxies in front of Django that append to X-Forwarded-For (1 on Render, where Daphne runs
+# without --proxy-headers). 0 = use REMOTE_ADDR as is (compose: nginx sets X-Real-IP).
+TRUSTED_PROXY_HOPS = env_int("TRUSTED_PROXY_HOPS", 0)
 
 INSTALLED_APPS = [
     "daphne",
@@ -78,6 +83,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "apps.core.proxy.TrustedProxyMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",

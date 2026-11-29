@@ -1,6 +1,6 @@
 # Builds the Angular dashboard and publishes it to GitHub Pages.
 # The API stays on Render: set the repository variable NMS_API_BASE (Settings -> Secrets and variables
-# -> Actions -> Variables) to the backend's public URL, e.g. https://den-nms-web.onrender.com, and add
+# -> Actions -> Variables) to the backend's public URL, e.g. https://den-nms.onrender.com, and add
 # the Pages origin (https://<user>.github.io) to CORS_ALLOWED_ORIGINS on Render.
 name: Deploy dashboard to GitHub Pages
 

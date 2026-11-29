@@ -58,47 +58,37 @@ Scale pollers horizontally: `docker compose up -d --scale worker-poller=3`.
 
 ## Render + Neon (hosted)
 
-`render.yaml` is a Render Blueprint that runs the stack against an external Postgres such as Neon:
+`render.yaml` is a Render Blueprint: one web service plus Key Value, with Postgres on Neon and the
+dashboard on GitHub Pages (next section).
 
 | Service | Render type | Role |
 |---|---|---|
-| `den-nms-web` | web (public) | nginx + SPA + Django static files; proxies `/api` `/ws` `/admin` |
-| `den-nms-backend` | private service | Daphne; `migrate` runs as the pre-deploy command |
-| `den-nms-worker` | background worker | Celery, all queues, with embedded beat (`-B`) |
-| `den-nms-redis` | Key Value | broker, channel layer, cache |
+| `den-nms` | web service (free) | Daphne API + WebSockets, Celery worker (thread pool) and beat in one container (`backend/docker/render-start.sh`); migrates on start |
+| `den-nms-redis` | Key Value (free) | broker, channel layer, cache |
 
-1. Push the repository to GitHub/GitLab, then in Render: **New → Blueprint** and pick the repo.
-2. Fill the prompted values in the `den-nms-shared` env group:
+1. In Render: **New → Blueprint**, pick the repository, branch `main`.
+2. Fill the two prompted values:
    - `DATABASE_URL`: the Neon connection string (`postgresql://…-pooler…/neondb?sslmode=require&channel_binding=require`).
      `-pooler` hosts are detected and server-side cursors are disabled (`POSTGRES_POOLED` overrides).
    - `FIELD_ENCRYPTION_KEYS`: a Fernet key (command in `.env.example`). Keep a copy; losing it makes
      stored device credentials unreadable.
-   - `PUBLIC_BASE_URL`: the web service URL, e.g. `https://den-nms-web.onrender.com`. It is added to
-     `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS`. If Render gives the service a different subdomain,
-     correct this value and redeploy.
-3. After the first deploy, open a Shell on `den-nms-backend` and run `python manage.py createsuperuser`.
+3. The API is at `https://den-nms.onrender.com` (or the subdomain Render assigns): set that as the
+   GitHub variable `NMS_API_BASE`. `PUBLIC_BASE_URL` is the Pages URL (used in email links).
+4. Create the first account by registering on the dashboard. For `createsuperuser` you need a Render
+   Shell, which free services don't have; upgrade temporarily or skip it (the admin is optional).
 
-Limitations on Render:
-- Devices must be reachable from the public internet (SNMP/RouterOS API/SSH to public IPs, ideally
-  firewalled to Render's outbound IPs). RFC1918/CGNAT ranges are in `MONITORING_DENY_CIDRS`.
+`TRUSTED_PROXY_HOPS=1` makes Django take the client address from the hop Render's proxy appends to
+`X-Forwarded-For`, ignoring anything the client sent, so throttling and the audit log can't be spoofed.
+
+Limitations:
+- Free web services sleep after ~15 min without HTTP traffic; polling and alerting stop until the next
+  request wakes it (slow first load). Set `plan: starter` on `den-nms` for 24/7 monitoring.
+- Django admin has no CSS (static files aren't served without nginx); the API and dashboard are unaffected.
+- Devices must be reachable from the public internet (SNMP/RouterOS API/SSH to public IPs). RFC1918/CGNAT
+  ranges are in `MONITORING_DENY_CIDRS`.
 - ICMP depends on the platform allowing unprivileged ping sockets; if ICMP checks fail, use SNMP/TCP checks.
 - No flow collector: Render cannot receive inbound UDP.
-- Beat polls every 10 s, so the Neon compute never suspends. Budget compute hours accordingly.
-
-## Dashboard on GitHub Pages
-
-The SPA can also be served from GitHub Pages while the API stays on Render
-(`.github/workflows/pages.yml`, runs on pushes to `main` that touch `frontend/`):
-
-1. Repository **Settings → Pages → Source: GitHub Actions**.
-2. **Settings → Secrets and variables → Actions → Variables**: add `NMS_API_BASE` = the Render web
-   service URL (e.g. `https://den-nms-web.onrender.com`). The workflow writes it into
-   `<meta name="nms-api-base">`; an empty value (Docker/Render builds) means same-origin.
-3. On Render, `CORS_ALLOWED_ORIGINS` (in `render.yaml`) must contain the Pages origin
-   (`https://<user>.github.io`, no path). CORS applies to `/api/` only, without credentials (auth is a
-   Bearer token); the same origins may open the `/ws/` live socket.
-
-The build uses `--base-href /<repo>/` and ships `404.html` (a copy of `index.html`) so deep links work.
+- While awake, beat polls every 10 s, so the Neon compute doesn't suspend.
 
 ## Network reachability
 

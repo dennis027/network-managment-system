@@ -3,7 +3,7 @@ import { HttpInterceptorFn } from '@angular/common/http';
 /**
  * Origin of the backend, from <meta name="nms-api-base"> in index.html. Empty (the default) means the
  * SPA is served by the same nginx that proxies /api and /ws. Static hosting (GitHub Pages) sets it to
- * the backend's public URL, e.g. https://den-nms-web.onrender.com.
+ * the backend's public URL, e.g. https://den-nms.onrender.com.
  */
 export const API_BASE = (document.querySelector<HTMLMetaElement>('meta[name="nms-api-base"]')?.content ?? '')
   .trim().replace(/\/+$/, '');
