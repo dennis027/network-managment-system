@@ -89,10 +89,18 @@ class LogoutView(APIView):
 class MeView(APIView):
     def get(self, request):
         data = UserSerializer(request.user).data
-        data["organizations"] = [
-            {"id": str(m.organization_id), "name": m.organization.name, "slug": m.organization.slug, "role": m.role}
-            for m in request.user.memberships.select_related("organization").filter(organization__is_active=True)
-        ]
+        from apps.organizations.models import ROLE_RANK, Organization
+
+        orgs = {}
+        for m in request.user.memberships.select_related("organization").filter(organization__is_active=True):
+            restricted = m.device_groups.exists()
+            orgs[str(m.organization_id)] = {"id": str(m.organization_id), "name": m.organization.name, "slug": m.organization.slug,
+                                            "role": m.role, "restricted": restricted, "plan": m.organization.plan, "via_msp": None}
+            if ROLE_RANK[m.role] >= ROLE_RANK["admin"]:
+                for child in Organization.objects.filter(parent=m.organization, is_active=True):
+                    orgs.setdefault(str(child.pk), {"id": str(child.pk), "name": child.name, "slug": child.slug, "role": m.role,
+                                                    "restricted": False, "plan": child.plan, "via_msp": m.organization.name})
+        data["organizations"] = sorted(orgs.values(), key=lambda o: (o["via_msp"] is not None, o["name"].lower()))
         return Response(data)
 
 

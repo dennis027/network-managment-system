@@ -2,7 +2,7 @@
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r backend/requirements-dev.txt
-cd backend && ../.venv/bin/pytest            # SQLite + in-memory channel layer, ~20 s
+cd backend && ../.venv/bin/pytest            # SQLite + in-memory channel layer, ~30 s, 205 tests
 ```
 
 Or inside the dev image (Python 3.12, the same as production):
@@ -21,6 +21,9 @@ docker run --rm -v "$PWD/lab:/lab:ro" den-nms-backend:dev pytest -p no:cacheprov
 | `test_routeros_collector.py` | the real `librouteros` client against the protocol simulator: plain, TLS + fingerprint pin, TLS + CA, pin mismatch (no credentials sent), bad password, closed port, v6 shapes, read-only commands only | loopback TCP |
 | `test_pipeline.py` | ingestion → rates/events/status, TimeTicks wrap, source ownership, scheduler dispatch/backoff/jitter, task locks, scope re-check before polling, failure/recovery events, ICMP platform failure ≠ device down, **real ICMP to 127.0.0.1**, rollups, retention, heartbeats, concurrency regressions | loopback |
 | `test_api_realtime_discovery.py` | metrics raw/rollup, dashboard, health, OpenAPI, WebSocket tickets (single use, tenant-isolated broadcast), discovery scope/size/concurrency, run + adopt, scope re-check at run time | — |
+| `test_phase4_network.py` | queues/visibility/ARP/neighbours via the simulator, firewall-hash stability, baseline vs new-MAC/VPN/firewall events, queue rates, topology root cause, neighbour resolution, SSH backups (TOFU, dedup, diffs, host-key mismatch refuses before auth, bad password), check scope, pinned HTTP probe, NetFlow v5/v9/IPFIX/sFlow parsing, exporter attribution and ambiguity | loopback TCP |
+| `test_phase5_alerts_reports.py` | incident lifecycle, dedup, webhook HMAC, maintenance suppression (and site scoping), topology grouping, event rules + auto-resolve, link recovery, metric rules with for-cycles, interface metrics, scoping, escalation/repeat/ack, severity filter, failed delivery, outbound SSRF refusal, Telegram/SMS payloads, channel validation, incidents/inbox API, availability math (rollup + raw), **every report kind in PDF and CSV**, schedules and email | — |
+| `test_phase6_commercial.py` | seeded plans, free-plan quotas and feature gates, user quota, default plan, platform admin and cancellation, MSP access inheritance (and its limits), customer portal isolation (devices, metrics, dashboard, topology, reports, closed endpoints), SLA report | — |
 | `test_lab_snmp.py` (`-m lab`) | starts **snmpsim**, then real SNMP v2c and v3 authPriv polling, bad v3 credentials, full `poll_snmp` task with rates computed from simulator counters | loopback UDP |
 | `integration/test_real_mikrotik.py` (`-m hardware`) | real RouterOS API + SNMP against an isolated lab router/CHR; skipped unless `MIKROTIK_TEST_HOST` is set | your lab |
 
@@ -42,3 +45,8 @@ The simulators (`devtools/fake_routeros.py`, `lab/snmpsim/data/*.snmprec` genera
 `devtools/make_snmprec.py`) exist only for development and tests. They implement the real wire protocols, so
 the collectors are tested end to end. The platform has no "demo data" mode: whatever the dashboard shows came
 from a real poll of whatever device was registered.
+
+### Frontend
+
+`ng build --configuration production` runs with `strictTemplates` (type-checks every template). The UI was exercised end to end in
+headless Chromium (Playwright) against the lab stack: sign-in, every page and the device drill-down, with no console errors.

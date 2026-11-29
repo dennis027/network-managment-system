@@ -7,3 +7,6 @@ backend/staticfiles/
 .env
 *.log
 backups/
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/

@@ -186,8 +186,10 @@ services:
     <<: *hardening
     logging: *logging
 
+  # Serves the Angular dashboard and reverse-proxies /api, /ws, /admin to the backend.
   nginx:
-    image: nginxinc/nginx-unprivileged:1.27-alpine
+    build: {context: ./frontend}
+    image: den-nms-web:latest
     restart: unless-stopped
     ports: ["${NMS_BIND_ADDRESS:-127.0.0.1}:${NMS_HTTP_PORT:-8090}:8080"]
     volumes:

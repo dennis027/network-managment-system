@@ -11,7 +11,7 @@ from .models import User
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ["id", "email", "full_name", "mfa_enabled", "date_joined"]
+        fields = ["id", "email", "full_name", "mfa_enabled", "is_staff", "date_joined"]
         read_only_fields = fields
 
 

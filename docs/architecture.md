@@ -4,7 +4,7 @@ This document is the "analyse before coding" deliverable: requirements analysis,
 how every monitoring protocol works, how MikroTik talks to the platform, the monitoring workflow,
 technical limitations, and which features need real hardware versus what can be simulated.
 
-Companion documents: [protocols.md](protocols.md) (protocol deep-dive),
+Companion documents: [features.md](features.md) (what each Phase 3–6 module does), [protocols.md](protocols.md) (protocol deep-dive),
 [database.md](database.md), [security.md](security.md), [api.md](api.md),
 [deployment.md](deployment.md), [testing.md](testing.md).
 
@@ -221,7 +221,21 @@ must point at an isolated lab router or CHR, never production.
 |---|---|---|
 | 1 Foundation | Project, auth + MFA, organisations/RBAC, authorised networks, device registration, encrypted credentials, audit, Docker Compose | **Done** |
 | 2 Monitoring engine | ICMP, SNMP v2c/v3, RouterOS API, Celery scheduler, ingestion, rates, status, events, rollups/retention, live WS feed, discovery | **Done** |
-| 3 Dashboard | Angular + Tailwind + ECharts NOC UI, Cytoscape topology shell | Next |
-| 4 Advanced monitoring | PPPoE/VPN/wireless detail tables, LLDP topology, NetFlow/sFlow/IPFIX collector, SSH config backups | Planned |
-| 5 Alerts & reports | Rule engine on `DeviceEvent`/metrics, email/Telegram/SMS/webhook, maintenance windows, PDF/CSV | Planned |
-| 6 Commercial | Plans/billing, customer portals, MSP hierarchy, SLA reporting | Planned |
+| 3 Dashboard | Angular 19 + Tailwind + ECharts NOC UI, device drill-down, Cytoscape topology with root-cause highlighting, every module's UI | **Done** |
+| 4 Advanced monitoring | PPP/VPN session history, wireless clients, DHCP leases, MAC registry, LLDP/CDP/MNDP topology, simple queues (per-customer usage), firewall change detection, SSH config backups, TCP/HTTP/DNS checks, NetFlow v5/v9 + IPFIX + sFlow collector | **Done** |
+| 5 Alerts & reports | Rule engine (status / metric / event), dedup, topology grouping, maintenance windows, escalation & repeat; email, Telegram, signed webhooks, SMS (Africa's Talking / Twilio / generic), in-app; 9 PDF/CSV reports, schedules | **Done** |
+| 6 Commercial | Plans with limits & feature gates, MSP customer organisations, customer portal (group-scoped members), SLA policies, platform admin | **Done** (payment-provider integration is out of scope: plans are changed by platform staff or a billing webhook calling the same endpoint) |
+
+## 12. Components added in Phases 3–6
+
+| App | Responsibility |
+|---|---|
+| `frontend/` | Angular SPA served by the same unprivileged nginx that proxies the API; schema-driven CRUD pages; live WS updates |
+| `apps.network` | Session/wireless/lease/MAC/neighbour tables, RouterOS config visibility, topology + root-cause analysis |
+| `apps.configs` | SSH configuration export with host-key pinning, normalisation, change diffs |
+| `apps.checks` | TCP/HTTP/DNS probes pinned to scope-checked IPs |
+| `apps.flows` | UDP flow collector service (`manage.py flow_collector`) + per-minute top-N aggregation |
+| `apps.alerts` | Alert engine, incidents, channels, maintenance windows, inbox |
+| `apps.reports` | Report datasets (rollups + raw tail), PDF/CSV rendering, schedules |
+| `apps.billing` | Plans, limits, feature gates, SLA policies, platform administration |
+| `apps.core.outbound` | SSRF-guarded outbound HTTP for webhooks/SMS/Telegram |

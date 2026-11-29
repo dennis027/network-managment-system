@@ -159,7 +159,7 @@ class InterfaceViewSet(TenantQuerysetMixin, mixins.ListModelMixin, mixins.Retrie
     serializer_class = InterfaceSerializer
     write_role = Role.OPERATOR
     device_lookup = "device"
-    filterset_fields = ["device", "oper_up", "monitored"]
+    filterset_fields = ["device", "oper_up", "monitored", "is_uplink", "if_type"]
     search_fields = ["name", "description"]
     ordering_fields = ["name", "in_bps", "out_bps", "utilization_pct"]
 
@@ -167,5 +167,5 @@ class InterfaceViewSet(TenantQuerysetMixin, mixins.ListModelMixin, mixins.Retrie
 class DeviceEventViewSet(TenantQuerysetMixin, viewsets.ReadOnlyModelViewSet):
     queryset = DeviceEvent.objects.select_related("device", "interface")
     serializer_class = DeviceEventSerializer
-    filterset_fields = ["device", "kind", "severity"]
+    filterset_fields = {"device": ["exact"], "kind": ["exact", "in"], "severity": ["exact"]}
     device_lookup = "device"

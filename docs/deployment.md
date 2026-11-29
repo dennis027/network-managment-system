@@ -11,8 +11,7 @@ docker compose ps                    # all services healthy within ~1 minute
 docker compose exec backend python manage.py createsuperuser   # optional: Django admin at /admin/
 ```
 
-The API listens on `http://127.0.0.1:8090` (`NMS_BIND_ADDRESS` / `NMS_HTTP_PORT`). `/` redirects to the API docs
-until the Phase 3 dashboard ships.
+The dashboard and API listen on `http://127.0.0.1:8090` (`NMS_BIND_ADDRESS` / `NMS_HTTP_PORT`). API docs are at `/api/docs/`.
 
 First steps through the API:
 1. `POST /api/auth/register/` creates you and your organisation.
@@ -37,10 +36,11 @@ real platform behaviour on simulated input. Never deploy the lab override in pro
 
 | Service | Role | Networks | Scale |
 |---|---|---|---|
-| `nginx` | reverse proxy, rate limits, static, WS upgrade | edge, app-net | 1 |
+| `nginx` | serves the Angular dashboard; reverse proxy, rate limits, static, WS upgrade (built from `frontend/`) | edge, app-net | 1 |
+| `flow-collector` | NetFlow/IPFIX/sFlow UDP listener (2055/4739/6343, published on `FLOW_BIND_ADDRESS`) | app-net, monitor-net | 1 |
 | `backend` | Daphne ASGI: REST + WebSocket; runs migrations | app-net | n (stateless) |
-| `worker-poller` | queues `icmp, snmp, routeros` | app-net, monitor-net | n; `POLLER_CONCURRENCY` per container |
-| `worker-default` | queues `default, discovery, maintenance` | app-net, monitor-net | 1–2 |
+| `worker-poller` | queues `icmp, snmp, routeros, configs, checks` | app-net, monitor-net | n; `POLLER_CONCURRENCY` per container |
+| `worker-default` | queues `default, discovery, maintenance, notify` (alert evaluation, notifications, reports) | app-net, monitor-net | 1–2 |
 | `beat` | scheduler (dispatch every 10 s, heartbeats, rollups, retention) | app-net | **exactly 1** |
 | `postgres` | PostgreSQL 16 | app-net | 1 |
 | `redis` | broker, channel layer, locks (AOF persistence) | app-net | 1 |
@@ -94,3 +94,31 @@ git pull && docker compose up -d --build     # backend applies migrations on sta
 - `GET /api/health/` (public) for load balancers; `GET /api/health/workers/` (authenticated) for queue heartbeats.
 - Every container has a Docker health check, except `beat` and the lab simulators, whose liveness shows up in the
   worker heartbeats.
+
+## Email, notifications, plans
+
+- Set `EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend` plus `EMAIL_HOST`/`EMAIL_PORT`/`EMAIL_HOST_USER`/`EMAIL_HOST_PASSWORD`
+  for alert and scheduled-report email. The default console backend only logs messages.
+- Telegram, Twilio and Africa's Talking need outbound HTTPS from `worker-default` through `monitor-net`.
+- Webhook receivers on private addresses must be listed in `OUTBOUND_ALLOW_CIDRS`. `OUTBOUND_ALLOW_HTTP=true` permits plain http (lab only).
+- `DEFAULT_PLAN` is the plan for self-registered organisations. Platform staff (`createsuperuser`, or `is_staff`) change plans under *Tenants & plans*.
+
+## Flow export from routers
+
+MikroTik example (v7), assuming the NMS host is `198.51.100.20`:
+
+```
+/ip traffic-flow set enabled=yes interfaces=ether1 cache-entries=128k active-flow-timeout=1m
+/ip traffic-flow target add dst-address=198.51.100.20 port=4739 version=ipfix
+```
+
+Then enable *Accept NetFlow / IPFIX / sFlow* on the device. Docker's port publishing keeps the router's source address, so it must equal
+the device's management IP. For sFlow, the agent address in the datagram is used instead.
+
+## Frontend development
+
+```bash
+cd frontend
+docker run --rm -it -u "$(id -u):$(id -g)" -e npm_config_cache=/tmp/.npm -v "$PWD:/src" -w /src -p 4200:4200 --network host \
+  node:22.14-alpine npx ng serve --host 0.0.0.0     # proxies /api and /ws to localhost:8090 (proxy.conf.json)
+```

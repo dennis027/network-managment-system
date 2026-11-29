@@ -15,6 +15,7 @@ RUN pip install -r requirements.txt
 
 COPY --chown=app:app . .
 RUN DJANGO_DEBUG=true python manage.py collectstatic --noinput >/dev/null \
+    && chown -R app:app /app/staticfiles \
     && chmod +x docker/entrypoint.sh
 
 USER app

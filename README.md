@@ -4,27 +4,30 @@ A multi-tenant network operations platform for ISPs, MSPs and IT teams. It treat
 first-class integration** (native API + SNMP) and supports any SNMP v2c/v3 device (Cisco, Ubiquiti, TP-Link,
 Juniper, Linux, …).
 
-**Status:** Phase 1 (foundation) and Phase 2 (monitoring engine) are complete and tested. The NOC dashboard UI
-(Phase 3) is next; until then everything is available through the REST API, the OpenAPI docs and the live
-WebSocket feed.
+**Status:** all six phases from the spec are implemented and tested: foundation, monitoring engine, NOC dashboard,
+advanced monitoring, alerting & reports, and the commercial platform (plans, MSP, customer portal, SLA).
 
-## What works today
+## What it does
 
-- **Real collectors:** unprivileged ICMP (RTT/loss/jitter), SNMP v2c/v3 (IF-MIB 64-bit counters, HOST-RESOURCES,
-  MikroTik/Cisco MIBs), and the RouterOS API over TLS with certificate pinning (resources, health v6/v7,
-  interfaces, PPPoE/L2TP/OVPN sessions, DHCP leases, wireless clients, WireGuard peers, conntrack).
-- **Monitoring engine:** Celery Beat dispatcher with jitter and backoff, batched ICMP, per-device locks, counter→bps
-  with wrap/reset handling, up/warning/down with flap damping, reboot / link / version / serial-change events,
-  hourly rollups, retention, worker heartbeats.
-- **Multi-tenancy & security:** organisations, owner/admin/operator/viewer roles, **authorised networks** with
-  attestation (no scanning outside them, and no polling of the platform's own infrastructure), Fernet-encrypted
-  credentials with key rotation, Argon2, TOTP MFA, JWT rotation/blacklist, audit log, log redaction.
-- **Discovery:** authorised ICMP sweep + SNMP fingerprinting, one-click adoption.
-- **Real-time:** org-scoped WebSocket feed with single-use tickets.
-- **Ops:** hardened Docker Compose (non-root, zero capabilities, read-only FS, internal networks), nginx, automated
-  `pg_dump` backups, health checks.
-- **Lab:** SNMP (snmpsim) and RouterOS API simulators that speak the real protocols, so you can run everything
-  without hardware.
+- **Collectors (read-only, real protocols):** unprivileged ICMP; SNMP v2c/v3 (IF-MIB 64-bit counters, HOST-RESOURCES,
+  LLDP/CDP, ARP, MikroTik/Cisco MIBs); the RouterOS API over TLS with certificate pinning (resources, health, interfaces,
+  simple queues, PPPoE/L2TP/OVPN/WireGuard sessions, DHCP, wireless, ARP, neighbours, firewall fingerprint); SSH config
+  backups with host-key pinning; TCP/HTTP/DNS service checks; and a NetFlow v5/v9, IPFIX and sFlow collector.
+- **Engine:** Celery scheduler with jitter, backoff and per-device locks; counter→bps with wrap/reset handling; flap-damped
+  up/warning/down; hourly rollups and retention.
+- **NOC dashboard (Angular 19 + Tailwind + ECharts + Cytoscape):** live KPIs and health grid, device drill-down charts,
+  a topology map with outage root-cause highlighting, traffic analytics, incidents, reports, security timeline, discovery
+  and settings, in light and dark themes.
+- **Alerting:** status, metric and event rules, dedup, one page per outage (topology grouping), maintenance windows,
+  escalation and repeats; email, Telegram, signed webhooks, SMS (Africa's Talking / Twilio / generic) and in-app.
+- **Reports:** availability, bandwidth, per-customer usage, resources, interfaces, VPN, incidents, SLA and a monthly
+  summary, as PDF or CSV, on demand or scheduled by email.
+- **Security visibility:** new-MAC detection, firewall/config change diffs, VPN logins, host-key and serial changes.
+- **SaaS:** organisations and roles, authorised networks (no scanning outside them, no polling of the platform itself),
+  encrypted credentials, MFA, audit log, plans with limits and feature gates, MSP customer organisations, customer portal,
+  SLA policies, platform admin.
+- **Ops:** hardened Docker Compose (non-root, zero capabilities, read-only filesystems, internal networks),
+  automated backups, health checks, and lab simulators so everything runs without hardware.
 
 ## Quick start
 
@@ -34,7 +37,7 @@ docker compose -f docker-compose.yml -f docker-compose.lab.yml up -d --build
 curl -s -X POST localhost:8090/api/auth/register/ -H 'Content-Type: application/json' \
   -d '{"email":"you@example.com","password":"<12+ chars>","organization_name":"My ISP","organization_kind":"isp"}'
 docker compose -f docker-compose.yml -f docker-compose.lab.yml exec backend python manage.py lab_setup --email you@example.com
-open http://localhost:8090/api/docs/
+open http://localhost:8090/            # dashboard; API docs at /api/docs/
 ```
 
 For production, drop the lab file: `docker compose up -d --build`. See [docs/deployment.md](docs/deployment.md).
@@ -44,6 +47,7 @@ For production, drop the lab file: `docker compose up -d --build`. See [docs/dep
 | | |
 |---|---|
 | [Architecture](docs/architecture.md) | requirements analysis, design, workflow, limitations, hardware vs simulated, phases |
+| [Features](docs/features.md) | dashboard, advanced monitoring, alerting, reports, plans / MSP / portal / SLA |
 | [Protocols](docs/protocols.md) | how ICMP, SNMP, RouterOS API (and later NetFlow/LLDP) are used, OID by OID |
 | [Database](docs/database.md) | ER diagram, tables, metric naming, scaling path |
 | [API](docs/api.md) | endpoints and payloads (live docs at `/api/docs/`) |
@@ -63,15 +67,22 @@ backend/
   apps/devices/      sites, groups, credentials, monitoring profiles, devices, interfaces, events
   apps/monitoring/   collectors/ (icmp, snmp, routeros), scheduler, ingest, status, tasks, live feed, metrics API
   apps/discovery/    authorised discovery + adoption
-  devtools/          lab simulators (RouterOS API server, snmprec generator)
-  tests/             116 tests + hardware integration suite
+  apps/network/      sessions, wireless, leases, MAC registry, neighbours, topology + root cause
+  apps/configs/      SSH configuration backups & diffs
+  apps/checks/       TCP / HTTP / DNS service checks
+  apps/flows/        NetFlow / IPFIX / sFlow collector + top talkers
+  apps/alerts/       alert engine, incidents, channels, maintenance, inbox
+  apps/reports/      PDF / CSV reports and schedules
+  apps/billing/      plans, limits, SLA policies, platform admin
+  devtools/          lab simulators (RouterOS API, SSH, snmprec generator)
+  tests/             205 tests + hardware integration suite
+frontend/            Angular dashboard (built into the nginx image)
 deploy/nginx/        reverse proxy config
 lab/snmpsim/data/    simulated MikroTik MIB for snmpsim
 scripts/             backup loop
 ```
 
-## Roadmap
+## Not included
 
-Phase 3 dashboard (Angular + Tailwind + ECharts, Cytoscape topology) → Phase 4 PPPoE/VPN/wireless detail,
-LLDP topology, NetFlow/sFlow/IPFIX, SSH config backups → Phase 5 alert rules, notifications (email, Telegram,
-SMS, webhooks), maintenance windows, PDF/CSV reports → Phase 6 plans/billing, customer portals, SLA reporting.
+Payment-provider integration (plans are changed by platform staff, or by a billing webhook calling the same endpoint),
+and any configuration-*changing* features. Everything here is read-only towards devices, by design.

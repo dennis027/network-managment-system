@@ -47,7 +47,7 @@ class Command(BaseCommand):
             ("LAB RouterOS API (simulated)", "172.31.250.11",
              {"routeros_credential": ros_cred, "ssh_credential": ssh_cred, "vendor": "mikrotik", "flow_enabled": True}),
         ]:
-            device, created = Device.objects.get_or_create(
+            device, created = Device.objects.update_or_create(
                 organization=org, management_ip=ip,
                 defaults={"name": name, "monitoring_profile": profile, "tags": ["lab", "simulated"], **kwargs},
             )

@@ -100,11 +100,15 @@ class SimulatedRouter:
         ]
         self.firewall_nat = [{".id": "*1", "chain": "srcnat", "action": "masquerade", "out-interface": "ether1-wan", "bytes": "0"}]
         self.vpn_users = ["branch-office"]
+        # Monotonic byte counters: advanced by rate × elapsed × jitter on every read, like real hardware.
+        self.counters = {i["name"]: [i["rate"][0] * self.uptime(), i["rate"][1] * self.uptime()] for i in self.interfaces}
+        self.counter_ts = time.time()
         self.extra_arp = []
 
     def reboot(self):
         with self.lock:
             self.started = time.time()
+            self.counters = {}  # counters reset on reboot
 
     def uptime(self) -> int:
         return int(time.time() - self.started)
@@ -133,14 +137,21 @@ class SimulatedRouter:
                 {".id": "*3", "name": "voltage", "value": "24.1", "type": "V"},
             ]
         if path == "/interface":
+            with self.lock:
+                now = time.time()
+                dt, self.counter_ts = max(0.0, now - self.counter_ts), now
+                for iface in self.interfaces:
+                    c = self.counters.setdefault(iface["name"], [0, 0])
+                    c[0] += iface["rate"][0] * dt * self.rng.uniform(0.8, 1.2)
+                    c[1] += iface["rate"][1] * dt * self.rng.uniform(0.8, 1.2)
             rows = []
             for i, iface in enumerate(self.interfaces, start=1):
                 rx_rate, tx_rate = iface["rate"]
-                jitter = self.rng.uniform(0.9, 1.1)
+                rx_bytes, tx_bytes = self.counters[iface["name"]]
                 rows.append({
                     ".id": f"*{i:X}", "name": iface["name"], "type": iface["type"], "mtu": "1500",
                     "mac-address": iface["mac"], "running": "true" if iface["running"] else "false", "disabled": "false",
-                    "rx-byte": str(int(rx_rate * up * jitter)), "tx-byte": str(int(tx_rate * up * jitter)),
+                    "rx-byte": str(int(rx_bytes)), "tx-byte": str(int(tx_bytes)),
                     "rx-packet": str(int(rx_rate * up / 800)), "tx-packet": str(int(tx_rate * up / 800)),
                     "rx-error": str(up // 3600), "tx-error": "0", "rx-drop": str(up // 600), "tx-drop": "0",
                     "comment": "Upstream ISP" if iface["name"] == "ether1-wan" else "",

@@ -89,3 +89,44 @@ Send `{"type":"ping"}` to get `{"event":"pong"}` back.
 
 Standard DRF shape: `400 {"field": ["message"]}`, `401`, `403 {"detail": …}`, `404`, `409` (resource in use,
 already adopted), `429` (throttled).
+
+## Phase 4 — network detail, configs, checks, flows
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/ppp-sessions/?device=&service=&active=` | PPP/VPN session history |
+| GET | `/api/wireless-clients/`, `/api/dhcp-leases/`, `/api/neighbors/`, `/api/router-states/` | detail tables (filter `device`) |
+| GET/PATCH | `/api/known-macs/` | operators may set only `trusted` |
+| CRUD | `/api/manual-links/` | operator |
+| GET/PUT | `/api/topology/` | graph + `root_causes`; PUT `{positions}` saves the layout (operator) |
+| GET | `/api/config-backups/?device=`, `/{id}/` (content + diff), `/{id}/download/` | admin only |
+| CRUD | `/api/service-checks/`, POST `/{id}/run/`, GET `/{id}/results/` | plan feature `service_checks` |
+| GET | `/api/flows/top/?kind=src\|dst\|app&minutes=60&device=&limit=20` | plan feature `flows` |
+| GET | `/api/events/?kind__in=new_mac,firewall_change` | multi-kind filter |
+
+## Phase 5 — alerting & reports
+
+| Method | Path | Notes |
+|---|---|---|
+| CRUD | `/api/notification-channels/`, POST `/{id}/test/` | admin; `secret` write-only |
+| CRUD | `/api/alert-rules/` | admin |
+| GET | `/api/incidents/?status=&severity=&device=&parent=` | `/{id}/` includes the activity timeline |
+| POST | `/api/incidents/{id}/acknowledge/`, `/resolve/`, `/note/` `{message}` | operator |
+| CRUD | `/api/maintenance-windows/` | operator |
+| GET | `/api/notifications/` | delivery log (admin) |
+| GET/POST | `/api/inbox/`, `/api/inbox/unread-count/`, `/api/inbox/mark-read/` `{ids?}` | own notifications |
+| GET/POST | `/api/reports/` `{kind, format, period_start, period_end, params:{group, site, devices, sla_policy}}` | GET `/{id}/download/` |
+| CRUD | `/api/report-schedules/` `{name, kind, format, frequency, recipients, params}` | plan feature `scheduled_reports` |
+
+## Phase 6 — commercial
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/plans/` | public |
+| GET | `/api/organizations/usage/` | plan, limits, usage |
+| GET/POST | `/api/organizations/customers/` | MSP plan, admin |
+| CRUD | `/api/sla-policies/`, GET `/{id}/report/?month=YYYY-MM` | plan feature `sla` |
+| GET/PATCH | `/api/platform/organizations/` | `is_staff` only: plan, subscription_status, trial_ends_at, max_devices, is_active |
+
+Members: `POST /api/members/` accepts `device_groups: [ids]` to create a customer-portal (viewer-only, group-scoped) member.
+Plan-gated requests return `403` with a message naming the missing feature; quota violations return `400`.

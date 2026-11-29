@@ -9,6 +9,11 @@
 | Leaked router credentials | Fernet encryption at rest (MultiFernet, rotatable), write-only API fields, no secrets in the admin, audit metadata scrubbed, log redaction filter on every handler, `librouteros`/`pysnmp` debug logging pinned off (librouteros logs the `/login` password at DEBUG) |
 | Credentials intercepted on the wire | RouterOS API-SSL by default with certificate **pinning** checked before login; SNMPv3 authPriv supported; insecure choices allowed but flagged in `security_warnings` |
 | Account takeover | Argon2id hashing, 12-character minimum + common-password checks, login throttling (DRF + nginx), TOTP MFA with replay protection, generic error messages, short-lived access tokens (15 min) with rotating, blacklisted refresh tokens |
+| Webhook/SMS URLs used as SSRF | `apps.core.outbound`: https only, single DNS resolution, non-public addresses refused, connection pinned to the vetted IP, no redirects, capped responses |
+| Service checks used to probe internal hosts | Targets must be inside the authorised networks or globally routable; connections pinned to the checked IP |
+| SSH MITM during config backup | Host key pinned (pre-configured or trust-on-first-use per device); a mismatch aborts before authentication and raises a critical event |
+| Flow spoofing / cross-tenant attribution | Only `flow_enabled` devices are accepted, matched on source/agent IP; an exporter IP claimed by two tenants is dropped, never guessed |
+| Customer-portal data leakage | Restricted members are viewer-only, every device-bearing queryset is filtered to their groups, non-device endpoints and the org-wide live feed are closed to them (tests in `test_phase6_commercial.py`) |
 | Over-polling a customer's router (self-inflicted DoS) | Minimum intervals, one in-flight poll per device+collector (Redis lock), sequential SNMP walks, exponential backoff on failure, per-org device quota |
 | Container escape / lateral movement | Non-root UID 10001, `cap_drop: ALL`, `no-new-privileges`, read-only root filesystem, internal-only `app-net` (no egress for API/DB/Redis), only nginx publishes a port, bound to 127.0.0.1 by default |
 
@@ -19,7 +24,8 @@
 | View devices, interfaces, events, metrics, dashboard, live feed | ✓ | ✓ | ✓ | ✓ |
 | Poll now, mark interfaces monitored/uplink | | ✓ | ✓ | ✓ |
 | View authorised networks | | ✓ | ✓ | ✓ |
-| Manage devices, sites, groups, profiles, credentials, discovery; read audit log | | | ✓ | ✓ |
+| Acknowledge/resolve incidents, maintenance windows, run checks, trust MACs, save topology | | ✓ | ✓ | ✓ |
+| Manage devices, sites, groups, profiles, credentials, discovery, alert rules, channels, schedules, SLA; read audit log and config backups | | | ✓ | ✓ |
 | Manage members (non-owner roles) | | | ✓ | ✓ |
 | Authorise networks, grant owner, edit organisation | | | | ✓ |
 
@@ -41,6 +47,9 @@
 | Discovery (ICMP sweep + SNMP probe) | same as above | Yes |
 | ARP/L2 discovery, packet capture | `CAP_NET_RAW` + host or macvlan networking | **Not used.** If a future feature needs it, it must run as a separate, minimal sidecar, never in the app containers |
 | NetFlow/sFlow/IPFIX collector (Phase 4) | an inbound UDP port | Not yet: a separate service with only that port published |
+
+The SPA is served with a strict Content-Security-Policy (`script-src 'self'`, no inline scripts, `frame-ancestors 'none'`). The access token
+lives only in memory and the refresh token in `sessionStorage`; the WebSocket uses single-use tickets, so no token appears in a URL.
 
 ## Production checklist
 
