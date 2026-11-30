@@ -159,6 +159,8 @@ elif env("POSTGRES_HOST"):
             "CONN_HEALTH_CHECKS": True,
         }
     }
+elif os.environ.get("RENDER"):  # Render sets RENDER=true; never fall back to a throwaway SQLite file there
+    raise ImproperlyConfigured("DATABASE_URL is required on Render (the Neon connection string)")
 else:  # local development / unit tests only
     DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "db.sqlite3"}}
 

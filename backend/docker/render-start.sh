@@ -5,6 +5,12 @@
 # Render restarts it.
 set -euo pipefail
 
+# Migrate here as well as in entrypoint.sh, in case the platform's start command bypasses the
+# entrypoint. A second run is a no-op.
+if [ "${RUN_MIGRATIONS:-1}" = "1" ]; then
+  python manage.py migrate --noinput
+fi
+
 celery -A config worker -B -s /tmp/celerybeat-schedule \
   -Q icmp,snmp,routeros,configs,checks,default,discovery,maintenance,notify \
   -n worker@%h -P threads -c "${WORKER_CONCURRENCY:-8}" -l "${LOG_LEVEL:-INFO}" &
