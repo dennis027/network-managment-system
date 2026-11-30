@@ -7,4 +7,4 @@ class CoreConfig(AppConfig):
     label = "core"
 
 
-# comming soon
+# comming soon  well
