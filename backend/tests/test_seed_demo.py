@@ -42,3 +42,19 @@ def test_seed_demo_creates_isolated_unpolled_org():
 def test_seed_demo_requires_existing_user():
     with pytest.raises(CommandError):
         call_command("seed_demo", email="nobody@example.com")
+
+
+@pytest.mark.django_db
+def test_seed_demo_needs_no_encryption_key(settings):
+    """Runs from a laptop against the hosted DB: must not read or write anything encrypted."""
+    from django.db import connection
+
+    org = make_org("Keyed ISP")
+    owner = make_member(org)
+    owner.mfa_secret = {"totp": "x"}
+    owner.save()
+    settings.FIELD_ENCRYPTION_KEYS = ["U2VlZERlbW9EaWZmZXJlbnRLZXlGb3JUZXN0aW5nMDA="]  # not the key that wrote it
+    call_command("seed_demo", email=owner.email)
+    with connection.cursor() as cur:
+        cur.execute("SELECT secret FROM alerts_notificationchannel WHERE name = 'Dashboard (in-app)'")
+        assert cur.fetchone()[0] == ""

@@ -18,9 +18,10 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 
+from apps.core.fields import EncryptedJSONField
 from apps.alerts.models import AlertRule, Incident, IncidentActivity, NotificationChannel
 from apps.devices.models import Device, DeviceEvent, DeviceGroup, Interface, MonitoringProfile, Site
 from apps.monitoring.models import MetricRollup, MetricSample
@@ -105,7 +106,10 @@ class Command(BaseCommand):
         parser.add_argument("--reset", action="store_true", help="Delete an existing demo organisation first")
 
     def handle(self, *args, email, reset, **opts):
-        user = get_user_model().objects.filter(email=email.lower()).first()
+        User = get_user_model()
+        # Never load encrypted columns (e.g. mfa_secret): the seed may run with different keys than the server.
+        encrypted = [f.name for f in User._meta.concrete_fields if isinstance(f, EncryptedJSONField)]
+        user = User.objects.defer(*encrypted).filter(email=email.lower()).first()
         if user is None:
             raise CommandError("No user with that email. Register in the dashboard first.")
         existing = Organization.objects.filter(name=ORG_NAME, memberships__user=user).first()
@@ -268,6 +272,10 @@ class Command(BaseCommand):
 
         channel = NotificationChannel.objects.create(organization=org, name="Dashboard (in-app)", kind=NotificationChannel.Kind.IN_APP,
                                                      min_severity="warning")
+        # The in-app channel has no secret. Store it empty (read back as {}) rather than encrypted, so the
+        # seed writes nothing that depends on FIELD_ENCRYPTION_KEYS and can run from any machine.
+        with connection.cursor() as cur:
+            cur.execute(f"UPDATE {NotificationChannel._meta.db_table} SET secret = '' WHERE id = %s", [channel.pk])
         r_down = AlertRule.objects.create(organization=org, name="Device down", trigger=AlertRule.Trigger.DEVICE_STATUS,
                                           severity="critical", statuses=["down"], all_devices=True, repeat_minutes=60)
         r_cpu = AlertRule.objects.create(organization=org, name="High CPU", trigger=AlertRule.Trigger.METRIC, severity="warning",
